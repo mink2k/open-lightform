@@ -1,0 +1,55 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  A00000000000000000000056 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/OriginalEffects.swift; sourceTree = "<group>"; };
+  A00000000000000000000057 = {isa = PBXBuildFile; fileRef = A00000000000000000000056; };
+  A00000000000000000000054 = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/LF1Tools; sourceTree = "<group>"; };
+  A00000000000000000000055 = {isa = PBXBuildFile; fileRef = A00000000000000000000054; };
+  A00000000000000000000052 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/LF1Workflow.swift; sourceTree = "<group>"; };
+  A00000000000000000000053 = {isa = PBXBuildFile; fileRef = A00000000000000000000052; };
+  A00000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/GeometryMaps.swift; sourceTree = "<group>"; };
+  A00000000000000000000051 = {isa = PBXBuildFile; fileRef = A00000000000000000000050; };
+  A00000000000000000000048 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/ShowMovie.swift; sourceTree = "<group>"; };
+  A00000000000000000000049 = {isa = PBXBuildFile; fileRef = A00000000000000000000048; };
+  A00000000000000000000046 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/AudioInput.swift; sourceTree = "<group>"; };
+  A00000000000000000000047 = {isa = PBXBuildFile; fileRef = A00000000000000000000046; };
+  A00000000000000000000044 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/SelectionEditor.swift; sourceTree = "<group>"; };
+  A00000000000000000000045 = {isa = PBXBuildFile; fileRef = A00000000000000000000044; };
+  A00000000000000000000042 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/StructuredScan.swift; sourceTree = "<group>"; };
+  A00000000000000000000043 = {isa = PBXBuildFile; fileRef = A00000000000000000000042; };
+  A00000000000000000000040 = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Source/Effects.metal; sourceTree = "<group>"; };
+  A00000000000000000000041 = {isa = PBXBuildFile; fileRef = A00000000000000000000040; };
+  A00000000000000000000001 = {isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = A00000000000000000000020; compatibilityVersion = "Xcode 14.0"; developmentRegion = de; hasScannedForEncodings = 0; knownRegions = (de, en, Base); mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004,); };
+  B00000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
+  B00000000000000000000002 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
+  A00000000000000000000002 = {isa = PBXGroup; children = (B00000000000000000000001, A00000000000000000000005, A00000000000000000000003,); sourceTree = "<group>"; };
+  A00000000000000000000003 = {isa = PBXGroup; name = Products; children = (A00000000000000000000006,); sourceTree = "<group>"; };
+  A00000000000000000000005 = {isa = PBXGroup; name = OpenLightStudio; children = (A00000000000000000000056,A00000000000000000000046,A00000000000000000000054,A00000000000000000000052,A00000000000000000000050,A00000000000000000000048,A00000000000000000000040,A00000000000000000000044,A00000000000000000000042,A00000000000000000000007,A00000000000000000000008,A00000000000000000000009,A00000000000000000000010,A00000000000000000000030,A00000000000000000000032,); sourceTree = "<group>"; };
+  A00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Open Lightform.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+  A00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/OpenLightStudioApp.swift; sourceTree = "<group>"; };
+  A00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Source/ContentView.swift; sourceTree = "<group>"; };
+  A00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = Resources/lf1_reader.py; sourceTree = "<group>"; };
+  A00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
+  A00000000000000000000030 = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = Resources/lf1_analyzer.py; sourceTree = "<group>"; };
+  A00000000000000000000032 = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = Resources/lf1_live_control.py; sourceTree = "<group>"; };
+  A00000000000000000000033 = {isa = PBXBuildFile; fileRef = A00000000000000000000032; };
+  A00000000000000000000031 = {isa = PBXBuildFile; fileRef = A00000000000000000000030; };
+  A00000000000000000000011 = {isa = PBXBuildFile; fileRef = A00000000000000000000007; };
+  A00000000000000000000012 = {isa = PBXBuildFile; fileRef = A00000000000000000000008; };
+  A00000000000000000000013 = {isa = PBXBuildFile; fileRef = A00000000000000000000009; };
+  A00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000021; buildPhases = (A00000000000000000000014,A00000000000000000000015,A00000000000000000000016,); buildRules = (); dependencies = (); name = OpenLightStudio; productName = "Open Lightform"; productReference = A00000000000000000000006; productType = "com.apple.product-type.application"; };
+  A00000000000000000000014 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000057,A00000000000000000000047,A00000000000000000000053,A00000000000000000000051,A00000000000000000000049,A00000000000000000000041,A00000000000000000000045,A00000000000000000000043,A00000000000000000000011,A00000000000000000000012,); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000015 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000016 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000002,A00000000000000000000013,A00000000000000000000055,A00000000000000000000031,A00000000000000000000033,); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000022,A00000000000000000000023,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A00000000000000000000021 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000024,A00000000000000000000025,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A00000000000000000000022 = {isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; }; name = Debug; };
+  A00000000000000000000023 = {isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; }; name = Release; };
+  A00000000000000000000024 = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; SWIFT_OBJC_BRIDGING_HEADER = Source/ScanGeometry.h; PRODUCT_BUNDLE_IDENTIFIER = de.openlightstudio.standalone; PRODUCT_NAME = "Open Lightform"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; SWIFT_VERSION = 5.0; SWIFT_EMIT_LOC_STRINGS = YES; ENABLE_APP_SANDBOX = NO; CODE_SIGN_ENTITLEMENTS = ""; MACOSX_DEPLOYMENT_TARGET = 14.0; }; name = Debug; };
+  A00000000000000000000025 = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; SWIFT_OBJC_BRIDGING_HEADER = Source/ScanGeometry.h; PRODUCT_BUNDLE_IDENTIFIER = de.openlightstudio.standalone; PRODUCT_NAME = "Open Lightform"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Resources/Info.plist; SWIFT_VERSION = 5.0; SWIFT_EMIT_LOC_STRINGS = YES; ENABLE_APP_SANDBOX = NO; CODE_SIGN_ENTITLEMENTS = ""; MACOSX_DEPLOYMENT_TARGET = 14.0; }; name = Release; };
+ };
+ rootObject = A00000000000000000000001;
+}

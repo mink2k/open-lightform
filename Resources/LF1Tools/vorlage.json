@@ -1,0 +1,31 @@
+{
+    "api": "1.0",
+    "name": "",
+    "id": "",
+    "description": "",
+    "thumbnail": "./thumb.jpg",
+    "textures": [],
+    "slides": [
+        {
+            "id": "",
+            "digest": "1234",
+            "name": "Slide 1",
+            "enabled": "true",
+            "duration": "10s",
+            "looping": "false",
+            "description": "",
+            "category": "",
+            "thumbnail": "",
+            "transitionIn": {
+                "type": "NO_TRANSITION",
+                "duration": "0s"
+            },
+            "transitionOut": {
+                "type": "NO_TRANSITION",
+                "duration": "0s"
+            },
+            "content": "Slide_1/Slide_1-content.mp4",
+            "audioReactiveMask": "Slide_1/Slide_1-audioReactiveMask.png"
+        }
+    ]
+}

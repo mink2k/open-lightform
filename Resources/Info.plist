@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>de</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleDisplayName</key><string>Open Lightform</string>
+<key>CFBundleName</key><string>Open Lightform</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>2.7.0</string>
+<key>CFBundleVersion</key><string>27</string>
+<key>NSMicrophoneUsageDescription</key><string>Der Pegel des ausgewählten Mikrofons steuert die Animation der Projektionsflächen.</string>
+<key>NSCameraUsageDescription</key><string>Open Lightform nimmt projizierte Scanmuster auf, um die Szene aus Projektorsicht zu rekonstruieren.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Open Lightform verbindet sich mit dem Lightform LF1 im lokalen Netzwerk.</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

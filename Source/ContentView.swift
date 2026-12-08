@@ -1,0 +1,1761 @@
+import SwiftUI
+import Network
+import AppKit
+import UniformTypeIdentifiers
+import AVKit
+import MetalKit
+import Vision
+
+
+@MainActor
+final class DeviceModel: ObservableObject {
+    @Published var address = ""
+    @Published var status = "Nicht verbunden"
+    @Published var firmware = "–"
+    @Published var projectName = "Noch nicht erkannt"
+    @Published var slideName = "Noch nicht erkannt"
+    @Published var messages: [String] = []
+    @Published var running = false
+    private var connection: NWConnection?
+    private var process: Process?
+    private var streamTask: Task<Void, Never>?
+
+    func testTCP() {
+        connection?.cancel()
+        status = "TCP-Verbindung wird geprüft …"
+        let c = NWConnection(host: NWEndpoint.Host(address), port: 50051, using: .tcp)
+        connection = c
+        c.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    self.status = "TCP: LF1 erreichbar"
+                    self.messages.insert("TCP-Verbindung zu \(self.address):50051 erfolgreich", at: 0)
+                case .failed(let error): self.status = "TCP-Fehler: \(error)"
+                case .waiting(let error): self.status = "TCP wartet: \(error)"
+                default: break
+                }
+            }
+        }
+        c.start(queue: DispatchQueue(label: "openlight.tcp"))
+    }
+
+    func startReadOnly() {
+        stopStream()
+        guard let helper = Bundle.main.url(forResource: "lf1_reader", withExtension: "py") else {
+            messages.insert("Fehler: lf1_reader.py fehlt im App-Bundle", at: 0)
+            return
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+        p.arguments = ["-u", helper.path, address]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        running = true
+        firmware = "–"
+        projectName = "Noch nicht erkannt"
+        slideName = "Noch nicht erkannt"
+        status = "gRPC-Lesestream wird geöffnet …"
+        process = p
+        do { try p.run() }
+        catch {
+            status = "Python konnte nicht gestartet werden"
+            messages.insert(error.localizedDescription, at: 0)
+            running = false
+            return
+        }
+        streamTask = Task { [weak self] in
+            let handle = pipe.fileHandleForReading
+            do {
+            for try await line in handle.bytes.lines {
+                guard !Task.isCancelled else { break }
+                guard let self else { break }
+                let text = String(line)
+                self.messages.insert(text, at: 0)
+                if self.messages.count > 300 { self.messages.removeLast() }
+                if text.contains("gRPC verbunden") { self.status = "gRPC: Datenempfang aktiv" }
+                // Firmware nur aus der ausdrücklich markierten Release-Meldung übernehmen.
+                if text.hasPrefix("Nachricht "), text.contains(" | release | "),
+                   let range = text.range(of: #"(?<=\| release \| )\d+\.\d+\.\d+\.\d+"#, options: .regularExpression) {
+                    self.firmware = String(text[range])
+                }
+                // Vorläufige Anzeige: sichtbare Texte aus dem empfangenen Stream,
+                // noch keine vollständige Protobuf-Projektstruktur.
+                if text.hasPrefix("Nachricht ") {
+                    let parts = text.components(separatedBy: " | ")
+                    if let slideIndex = parts.firstIndex(where: { $0.range(of: #"^Slide \d+$"#, options: .regularExpression) != nil }) {
+                        self.slideName = parts[slideIndex]
+                        if slideIndex > 1 { self.projectName = parts[slideIndex - 1] }
+                    }
+                }
+                if text.hasPrefix("FEHLER:") { self.status = text }
+            }
+            } catch {
+                self?.messages.insert("Lesefehler: \(error.localizedDescription)", at: 0)
+            }
+            self?.running = false
+        }
+    }
+
+    func stopStream() {
+        streamTask?.cancel()
+        streamTask = nil
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+        running = false
+    }
+
+    func shutdown() {
+        stopStream()
+        connection?.cancel()
+    }
+}
+
+
+// Alle Mapping-Funktionen arbeiten lokal. Es werden keine Befehle an den LF1 gesendet.
+import CoreImage
+import CoreImage.CIFilterBuiltins
+
+struct MappingPoint: Codable, Equatable {
+    var x: Double
+    var y: Double
+    func clamped() -> MappingPoint { .init(x: min(1,max(0,x)), y: min(1,max(0,y))) }
+}
+
+struct MappingSurface: Identifiable, Codable {
+    var id = UUID()
+    var name: String
+    // Reihenfolge: oben links, oben rechts, unten rechts, unten links
+    var corners: [MappingPoint]
+    var red: Double = 0.1
+    var green: Double = 0.8
+    var blue: Double = 1.0
+    var isVisible: Bool = true
+    var opacity: Double = 1.0
+    var blend: String?
+    var maskPNG: Data?
+    var audioStrength: Double?
+    var speed: Double?
+    var scale: Double?
+    var originalSettings: [String:[Double]]?
+    var effect: Int?
+    var usesScanImage: Bool?
+    var mediaID: UUID?
+    static func make(_ index: Int) -> MappingSurface {
+        MappingSurface(name: "Fläche \(index)", corners: [
+            .init(x: 0.2,y: 0.2), .init(x: 0.7,y: 0.2),
+            .init(x: 0.7,y: 0.7), .init(x: 0.2,y: 0.7)])
+    }
+}
+
+struct MediaAsset: Identifiable, Codable {
+    enum Kind: String, Codable { case image, video }
+    var id = UUID()
+    var name: String
+    var kind: Kind
+    var imageData: Data?
+    // Videos bleiben aus Platz- und Sicherheitsgründen externe Dateien.
+    var videoPath: String?
+}
+
+struct ShowScene: Identifiable, Codable {
+    var id = UUID()
+    var name: String
+    var surfaces: [MappingSurface]
+    var seconds: Int
+    var repetitions: Int = 1
+}
+
+struct MappingDocument: Codable {
+    var scenes: [ShowScene]? = nil
+    var activeScene: UUID? = nil
+    var loopShow: Bool? = nil
+    var title: String
+    var surfaces: [MappingSurface]
+    var deviceScan: DeviceScan? = nil
+    var geometry: GeometryMaps? = nil
+    var imagePNG: Data?
+    var media: [MediaAsset]? = nil
+}
+
+@MainActor
+final class MappingModel: ObservableObject {
+    @Published var scenes = [ShowScene(name:"Szene 1",surfaces:[],seconds:30)]
+    @Published var activeIndex = 0
+    @Published var loopShow = false
+
+    func sceneSnapshot() -> [ShowScene] {
+        var all = scenes
+        all[activeIndex].surfaces = surfaces
+        all[activeIndex].seconds = movieSeconds
+        return all
+    }
+    func selectScene(_ index:Int) {
+        guard scenes.indices.contains(index),index != activeIndex else { return }
+        scenes = sceneSnapshot()
+        activate(index)
+    }
+    private func activate(_ index:Int) {
+        activeIndex = index
+        surfaces = scenes[index].surfaces
+        showBackground = surfaces.isEmpty
+        movieSeconds = scenes[index].seconds
+        selectedID = nil
+        undoStack.removeAll()
+    }
+    func addScene(copy:Bool) {
+        scenes = sceneSnapshot()
+        let new = ShowScene(name:copy ? scenes[activeIndex].name+" Kopie" : "Szene "+String(scenes.count+1),
+                            surfaces:copy ? surfaces : [],seconds:movieSeconds)
+        scenes.insert(new,at:activeIndex+1)
+        activate(activeIndex+1)
+    }
+    func shiftScene(_ by:Int) {
+        let next = activeIndex+by
+        guard scenes.indices.contains(next) else { return }
+        scenes = sceneSnapshot()
+        scenes.swapAt(activeIndex,next)
+        activate(next)
+    }
+    func removeScene() {
+        guard scenes.count>1 else { return }
+        scenes.remove(at:activeIndex)
+        activate(min(activeIndex,scenes.count-1))
+    }
+    @Published var title = "Mein Mapping"
+    @Published var surfaces: [MappingSurface] = []
+    @Published var selectedID: UUID?
+    @Published var image: NSImage?
+    @Published var notice = "Lokaler Editor – keine Übertragung zum LF1"
+    @Published var showGrid = false
+    @Published var showWarp = true
+    @Published var media: [MediaAsset] = []
+    @Published var selectedMediaID: UUID?
+    @Published var showBackground = true
+    @Published var exportSize = CGSize(width: 1280, height: 720)
+    @Published var calibrationStyle: CalibrationStyle = .grid
+    @Published var calibrationVisible = false
+    @Published var isUploading = false
+    @Published var isLiveStreaming = false
+    @Published var liveFrameCount = 0
+    private var liveTask: Task<Void, Never>?
+    private var liveSession: URLSession?
+    private var liveControlProcess: Process?
+    @Published var experimentalControl = true
+    @Published var uploadStatus = "Noch keine LF1-Übertragung"
+    @Published var lf1Address = ""
+
+    enum CalibrationStyle: String, CaseIterable, Identifiable {
+        case grid = "Raster + Fadenkreuz"
+        case white = "Vollweiß"
+        case black = "Schwarz"
+        case checkerboard = "Schachbrett"
+        var id: String { rawValue }
+    }
+
+    func exportCalibrationPNG() {
+        guard let png = CalibrationRenderer.render(style: calibrationStyle, size: exportSize) else {
+            notice = "Testbild konnte nicht erzeugt werden"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "Open Lightform-Kalibrierung.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try png.write(to: url, options: .atomic)
+            notice = "Kalibrierbild exportiert: \(url.lastPathComponent)"
+        } catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+    }
+
+    func nudgeSelectedCorner(_ corner: Int, dx: Double, dy: Double) {
+        guard let selectedID, let index = surfaces.firstIndex(where: { $0.id == selectedID }),
+              surfaces[index].corners.indices.contains(corner) else { return }
+        checkpoint()
+        let old = surfaces[index].corners[corner]
+        surfaces[index].corners[corner] = MappingPoint(x: old.x + dx, y: old.y + dy).clamped()
+    }
+
+    @Published var deviceBusy = false
+    @Published var deviceScan: DeviceScan? {
+        didSet {
+            disparityImage = deviceScan?.image("invDisparity.png")
+            distanceImage = deviceScan?.image("invMaskDistance.png")
+        }
+    }
+    private(set) var disparityImage: NSImage?
+    private(set) var distanceImage: NSImage?
+    var deviceUnavailable: Bool { deviceBusy || scanning || recording || isUploading || isLiveStreaming }
+
+    enum DeviceAction { case scan, fetch, publish }
+
+    func performDeviceAction(_ action: DeviceAction) {
+        guard !deviceUnavailable else { return }
+        let host = lf1Address.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard IPv4Address(host) != nil else { notice = "Bitte eine gültige LF1-IPv4-Adresse eingeben."; return }
+        let timeline = sceneSnapshot()
+        let seconds = timeline.reduce(0) { $0+$1.seconds*$1.repetitions }
+        if action == .publish && !timeline.contains(where: { $0.surfaces.contains(where:{ $0.isVisible && $0.opacity > 0 }) }) {
+            notice = "Zum Veröffentlichen mindestens eine sichtbare Fläche anlegen."
+            return
+        }
+        if action != .fetch {
+            let alert = NSAlert()
+            alert.messageText = action == .scan ? "Szene mit der LF1-Kamera scannen?" : "Show auf dem LF1 ersetzen und starten?"
+            alert.informativeText = action == .scan ? "Der Projektor zeigt wechselnde Muster. Kamera und Szene bis zum Abschluss stillhalten."
+                : "Die aktuelle Projektion wird für " + String(seconds) + " Sekunden aufgenommen und auf " + host + " veröffentlicht."
+            alert.addButton(withTitle:action == .scan ? "Scannen" : "Veröffentlichen")
+            alert.addButton(withTitle:"Abbrechen")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        deviceBusy = true
+        Task { @MainActor in
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            defer { try? fm.removeItem(at:dir); deviceBusy = false }
+            do {
+                try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+                if action == .publish {
+                    let package = dir.appendingPathComponent("show.zip")
+                    let previousLength = movieSeconds
+                    defer { movieSeconds = previousLength }
+                    try JSONEncoder().encode(timeline.map { $0.name }).write(to:dir.appendingPathComponent("names.json"))
+                    var repeatCounts: [Int] = []
+                    for (i,scene) in timeline.enumerated() {
+                        movieSeconds = scene.seconds
+                        let movie = dir.appendingPathComponent("scene-\(i).mp4")
+                        try await ShowMovie.write(to:movie,seconds:scene.seconds,render:{
+                            self.compositeImage(size:CGSize(width:1920,height:1080),layers:scene.surfaces)
+                        },progress:{ elapsed in self.notice = scene.name + " · " + String(elapsed) + " / " + String(scene.seconds) + " s" })
+                        repeatCounts.append(scene.repetitions)
+                    }
+                    notice = "Szenenfolge wird verpackt …"
+                    try await LF1Tools.run("publisher",["sequence",dir.path,package.path,title,loopShow ? "loop" : "once"] + repeatCounts.map { String($0) })
+                    notice = "Übertrage Show an " + host + " …"
+                    try await LF1Tools.run("publisher",["send",package.path,host])
+                    notice = "LF1 bestätigt den Upload. Play wurde gesendet."
+                } else {
+                    notice = action == .scan ? "LF1 scannt und verarbeitet die Szene …" : "Lade letzten LF1-Scan …"
+                    try await LF1Tools.run("scan",[action == .scan ? "scannen" : "abrufen",host,dir.path])
+                    let folders = try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)
+                    guard let folder = folders.first(where: { $0.lastPathComponent.hasPrefix("LF1-Scan-") }) else {
+                        throw LF1Tools.error("Kein Scanordner empfangen.")
+                    }
+                    try applyDeviceScan(folder)
+                }
+            } catch { notice = error.localizedDescription }
+        }
+    }
+
+    func importDeviceScan() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        do { try applyDeviceScan(folder) } catch { notice = error.localizedDescription }
+    }
+
+    private func applyDeviceScan(_ folder: URL) throws {
+        let scan = try DeviceScan(folder:folder)
+        guard let projector = scan.image("projector.jpg") else { throw LF1Tools.error("Projektorbild fehlt.") }
+        deviceScan = scan
+        geometry = nil
+        image = projector
+        showBackground = true
+        calibrationVisible = false
+        notice = "LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen."
+    }
+
+    private var normalImage: NSImage?
+    @Published var geometry: GeometryMaps? {
+        didSet { normalImage = geometry.flatMap { NSImage(data: $0.normalPNG) } }
+    }
+    @Published var calibration: RigCalibration?
+    @Published var recording = false
+    @Published var movieSeconds = 30
+    private var movieTask: Task<Void,Never>?
+
+    func recordMovie() {
+        if recording { movieTask?.cancel(); return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.nameFieldStringValue = title + ".mp4"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let seconds = movieSeconds
+        recording = true
+        movieTask = Task { @MainActor in
+            defer { recording = false; movieTask = nil }
+            do {
+                try await ShowMovie.write(to:url,seconds:seconds,render:{
+                    self.compositeImage(size:CGSize(width:1920,height:1080))
+                },progress:{ elapsed in self.notice = "Show-Aufnahme: " + String(elapsed) + " / " + String(seconds) + " s" })
+                notice = "Show als MP4 gespeichert: " + url.lastPathComponent
+            } catch is CancellationError { notice = "Aufnahme abgebrochen" }
+            catch { notice = error.localizedDescription }
+        }
+    }
+
+    func loadCalibration() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let rig = try JSONDecoder().decode(RigCalibration.self,from:Data(contentsOf:url))
+            guard rig.valid else { notice = "Ungültige geometrische Kalibrierung"; return }
+            calibration = rig
+            notice = "Kalibrierung für den nächsten Mac-Kamerascan geladen"
+        } catch { notice = error.localizedDescription }
+    }
+
+    func exportMap(normal: Bool) {
+        guard let geometry else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = normal ? "Normalen.png" : "Tiefe-mm.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try (normal ? geometry.normalPNG : geometry.depthPNG).write(to:url,options:.atomic)
+            notice = "Karte gespeichert: " + url.lastPathComponent
+        } catch { notice = error.localizedDescription }
+    }
+
+    let audio = AudioControl()
+    @Published var scanning = false
+    private var scanTask: Task<Void, Never>?
+
+    func toggleScan() {
+        if scanning { scanTask?.cancel(); return }
+        scanning = true
+        scanTask = Task { @MainActor in
+            defer { scanning = false; scanTask = nil }
+            do {
+                let result = try await StructuredScan.acquire(rig: calibration) { notice = $0 }
+                image = result.0
+                showBackground = true
+                calibrationVisible = false
+                deviceScan = nil
+                geometry = result.1
+            } catch is CancellationError { notice = "Scan abgebrochen" }
+            catch { notice = error.localizedDescription }
+        }
+    }
+
+    func addMask(_ png: Data) {
+        checkpoint()
+        var surface = MappingSurface.make(surfaces.count + 1)
+        surface.corners = [.init(x:0,y:0), .init(x:1,y:0), .init(x:1,y:1), .init(x:0,y:1)]
+        surface.maskPNG = png
+        surface.effect = 0
+        showBackground = false
+        surfaces.append(surface)
+        selectedID = surface.id
+    }
+
+    private lazy var originals = OriginalRenderer()
+    private var lastOriginalError: String?
+    private lazy var effects = SurfaceEffects()
+    private var clips: [UUID: MovieTexture] = [:]
+    private var stills: [UUID: NSImage] = [:]
+
+    func imageFor(_ surface: MappingSurface) -> NSImage? {
+        if let effect = surface.effect {
+            if let definition = OriginalDefinition.all.first(where: { $0.id == effect }) {
+                do {
+                    return try originals?.frame(definition, settings: surface.originalSettings ?? [:],
+                        speed: surface.speed ?? 1, duration: Double(movieSeconds),
+                        level: (surface.audioStrength ?? 0) > 0 ? audio.input.level() * (surface.audioStrength ?? 0) : 0,
+                        rgb: image, disp: disparityImage, normals: normalImage)
+                } catch {
+                    let msg = error.localizedDescription
+                    if lastOriginalError != msg {
+                        lastOriginalError = msg
+                        DispatchQueue.main.async { [weak self] in self?.notice = msg }
+                    }
+                    return nil
+                }
+            }
+            guard (0..<116).contains(effect) else { return nil }
+            let reference: NSImage?
+            switch effect {
+            case 13: reference = normalImage
+            case 14,32,33: reference = disparityImage
+            case 15,34,35: reference = distanceImage
+            default: reference = image
+            }
+            if ((13...15).contains(effect) || (28...35).contains(effect)) && reference == nil { return nil }
+            return effects?.frame(effect, speed: surface.speed ?? 1, scale: surface.scale ?? 1, modulation: (surface.audioStrength ?? 0) > 0 ? audio.input.level() * (surface.audioStrength ?? 0) : 0, reference: reference)
+        }
+        guard let id = surface.mediaID else { return surface.usesScanImage == true ? image : nil }
+        guard let asset = media.first(where: { $0.id == id }) else { return nil }
+        if asset.kind == .video {
+            if clips[id] == nil, let path = asset.videoPath {
+                clips[id] = MovieTexture(url: URL(fileURLWithPath: path))
+            }
+            return clips[id]?.frame()
+        }
+        if stills[id] == nil, let data = asset.imageData { stills[id] = NSImage(data: data) }
+        return stills[id]
+    }
+
+    func detectSurfaces() {
+        guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { notice = "Zuerst ein Referenzbild importieren"; return }
+        let request = VNDetectRectanglesRequest()
+        request.maximumObservations = 24
+        request.minimumConfidence = 0.65
+        request.minimumSize = 0.06
+        do {
+            try VNImageRequestHandler(cgImage: cg).perform([request])
+            let observations = request.results ?? []
+            guard !observations.isEmpty else { notice = "Keine Vierecke im Bild erkannt"; return }
+            checkpoint()
+            let ratio = CGFloat(cg.width) / CGFloat(cg.height)
+            let width = min(1, ratio / (16.0 / 9))
+            let height = min(1, (16.0 / 9) / ratio)
+            for observation in observations {
+                var surface = MappingSurface.make(surfaces.count + 1)
+                surface.corners = [observation.topLeft, observation.topRight,
+                                   observation.bottomRight, observation.bottomLeft].map {
+                    MappingPoint(x: (1-width)/2 + $0.x * width,
+                                 y: (1-height)/2 + (1-$0.y) * height)
+                }
+                surfaces.append(surface)
+            }
+            showBackground = false
+            selectedID = surfaces.last?.id
+            notice = "\(observations.count) Flächen erkannt. Ecken im Editor prüfen."
+        } catch { notice = error.localizedDescription }
+    }
+    func addMedia() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .movie, .mpeg4Movie]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            let isVideo = ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+            if isVideo {
+                media.append(MediaAsset(name: url.lastPathComponent, kind: .video, videoPath: url.path))
+            } else if let data = try? Data(contentsOf: url), NSImage(data: data) != nil {
+                media.append(MediaAsset(name: url.lastPathComponent, kind: .image, imageData: data))
+            }
+        }
+        notice = "Medien importiert. Videos sind als externe Dateien verknüpft."
+    }
+    func assignMedia(_ source: String) {
+        guard let selectedID, let index = surfaces.firstIndex(where: { $0.id == selectedID }) else { return }
+        checkpoint()
+        surfaces[index].mediaID = UUID(uuidString: source)
+        surfaces[index].usesScanImage = source == "scan"
+    }
+    func moveSelected(_ delta: Int) {
+        guard let selectedID, let index = surfaces.firstIndex(where: { $0.id == selectedID }) else { return }
+        let destination = index + delta
+        guard surfaces.indices.contains(destination) else { return }
+        checkpoint()
+        surfaces.swapAt(index, destination)
+    }
+    func toggleSelectedVisibility() {
+        guard let selectedID, let index = surfaces.firstIndex(where: { $0.id == selectedID }) else { return }
+        checkpoint()
+        surfaces[index].isVisible.toggle()
+    }
+    private var undoStack: [[MappingSurface]] = []
+
+    func checkpoint() {
+        undoStack.append(surfaces)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+    }
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        surfaces = previous
+    }
+    func addSurface() {
+        checkpoint()
+        let item = MappingSurface.make(surfaces.count + 1)
+        showBackground = false
+        surfaces.append(item)
+        selectedID = item.id
+    }
+    func duplicateSelected() {
+        guard let selectedID,
+              let original = surfaces.first(where: { $0.id == selectedID }) else { return }
+        checkpoint()
+        var duplicate = original
+        duplicate.id = UUID()
+        duplicate.name = original.name + " Kopie"
+        duplicate.corners = original.corners.map {
+            MappingPoint(x: min(1, $0.x + 0.035), y: min(1, $0.y + 0.035))
+        }
+        surfaces.append(duplicate)
+        self.selectedID = duplicate.id
+        notice = "Fläche dupliziert"
+    }
+    func removeSelected() {
+        guard let selectedID else { return }
+        checkpoint()
+        surfaces.removeAll { $0.id == selectedID }
+        self.selectedID = nil
+    }
+    func resetSelected() {
+        guard let id = selectedID, let index = surfaces.firstIndex(where: {$0.id == id}) else { return }
+        checkpoint()
+        surfaces[index].corners = MappingSurface.make(1).corners
+    }
+    func importImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+        if panel.runModal() == .OK, let url = panel.url, let loaded = NSImage(contentsOf: url) {
+            deviceScan = nil
+            image = loaded
+            showBackground = true
+            calibrationVisible = false
+            geometry = nil
+            notice = "Bild geladen: \(url.lastPathComponent)"
+        }
+    }
+    func imageData() -> Data? {
+        guard let image, let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+    func saveProject() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Open Lightform-Mapping.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try JSONEncoder().encode(MappingDocument(scenes:sceneSnapshot(),activeScene:scenes[activeIndex].id,loopShow:loopShow,title: title, surfaces: surfaces, deviceScan: deviceScan, geometry: geometry, imagePNG: imageData(), media: media))
+            try data.write(to: url, options: .atomic)
+            notice = "Projekt mit Flächen und Bild gespeichert: \(url.lastPathComponent)"
+        } catch { notice = "Speichern fehlgeschlagen: \(error.localizedDescription)" }
+    }
+    func loadProject() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let project = try JSONDecoder().decode(MappingDocument.self, from: data)
+            clips.removeAll()
+            stills.removeAll()
+            title = project.title
+            scenes = (project.scenes ?? []).map { stored in
+                var scene = stored
+                scene.seconds = min(300,max(1,scene.seconds))
+                scene.repetitions = min(32,max(1,scene.repetitions))
+                scene.surfaces = scene.surfaces.filter { $0.corners.count == 4 }
+                return scene
+            }
+            if scenes.isEmpty { scenes = [ShowScene(name:"Szene 1",surfaces:project.surfaces.filter { $0.corners.count == 4 },seconds:30)] }
+            activate(scenes.firstIndex(where: { $0.id == project.activeScene }) ?? 0)
+            loopShow = project.loopShow ?? false
+            deviceScan = project.deviceScan
+            geometry = project.geometry
+            image = project.imagePNG.flatMap(NSImage.init(data:))
+            showBackground = surfaces.isEmpty
+            calibrationVisible = false
+            media = project.media ?? []
+            selectedID = nil
+            undoStack = []
+            notice = "Projekt geladen: \(url.lastPathComponent)"
+        } catch { notice = "Öffnen fehlgeschlagen: \(error.localizedDescription)" }
+    }
+    // Separates lokales Ausgabefenster. Keine Kommunikation mit dem LF1.
+    private var projectionWindow: NSWindow?
+
+    func compositeImage(size: CGSize? = nil,layers sceneSurfaces: [MappingSurface]? = nil) -> NSImage? {
+        let size = size ?? exportSize
+        let layers = (sceneSurfaces ?? surfaces).filter { $0.isVisible && $0.opacity > 0 }.compactMap { surface in
+            imageFor(surface).map { ($0, surface) }
+        }
+        guard let cg = PerspectiveRenderer.composite(layers: layers, size: size)
+        else { return nil }
+        return NSImage(cgImage: cg, size: size)
+    }
+
+    // Aus dem Lightform-Creator-PCAP bestätigt: POST /livelight/frame,
+    // Content-Type image/jpeg, Port 7344. Ausschließlich auf ausdrücklichen Klick.
+    func uploadToLF1() {
+        guard !isUploading, !isLiveStreaming else { return }
+        let octets = lf1Address.split(separator: ".", omittingEmptySubsequences: false)
+        guard octets.count == 4,
+              octets.allSatisfy({ part in
+                  guard let value = UInt8(part), !part.isEmpty else { return false }
+                  return String(value) == part
+              }),
+              let url = URL(string: "http://\(lf1Address):7344/livelight/frame") else {
+            uploadStatus = "Ungültige IPv4-Adresse"
+            return
+        }
+        guard let image = compositeImageAtFullHD(),
+              let jpeg = LF1JPEGEncoder.encode(image: image, width: 1920, height: 1080) else {
+            uploadStatus = "Kein Mapping-Bild vorhanden oder JPEG konnte nicht erzeugt werden"
+            return
+        }
+        let confirmation = NSAlert()
+        confirmation.messageText = "Bild an LF1 senden?"
+        confirmation.informativeText = "Ein einzelnes JPEG (1920 × 1080, \(jpeg.count) Bytes) wird an \(lf1Address):7344 gesendet. Dies kann die aktuelle Projektion verändern."
+        confirmation.alertStyle = .warning
+        confirmation.addButton(withTitle: "Jetzt projizieren")
+        confirmation.addButton(withTitle: "Abbrechen")
+        guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+        isUploading = true
+        uploadStatus = "Übertrage JPEG an LF1 …"
+        Task { @MainActor in
+            defer { isUploading = false }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+            request.setValue("Lightform HTTP Client", forHTTPHeaderField: "User-Agent")
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+            request.timeoutInterval = 20
+            do {
+                let (data, response) = try await URLSession.shared.upload(for: request, from: jpeg)
+                guard let http = response as? HTTPURLResponse else {
+                    uploadStatus = "Keine gültige HTTP-Antwort"
+                    return
+                }
+                let responseText = String(data: data, encoding: .utf8) ?? ""
+                if (200..<300).contains(http.statusCode) {
+                    uploadStatus = "LF1 hat das Bild angenommen (HTTP \(http.statusCode))"
+                    if !responseText.isEmpty { uploadStatus += ": " + String(responseText.prefix(120)) }
+                } else {
+                    uploadStatus = "LF1 meldet HTTP \(http.statusCode): " + String(responseText.prefix(160))
+                }
+            } catch {
+                uploadStatus = "Übertragung fehlgeschlagen: " + error.localizedDescription
+            }
+        }
+    }
+
+    private func startExperimentalLF1Control() {
+        guard experimentalControl else { return }
+        guard let helper = Bundle.main.url(forResource: "lf1_live_control", withExtension: "py") else {
+            uploadStatus = "LF1-Steuerung fehlt im App-Bundle"
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+        process.arguments = ["-u", helper.path, lf1Address]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.isLiveStreaming {
+                    self.uploadStatus = "Experimentelle gRPC-Steuerung beendet – Livebild läuft ggf. ohne Aktivierung"
+                }
+            }
+        }
+        do {
+            try process.run()
+            liveControlProcess = process
+        } catch {
+            uploadStatus = "LF1-gRPC-Steuerung: " + error.localizedDescription
+        }
+    }
+
+    private func stopExperimentalLF1Control() {
+        if let process = liveControlProcess, process.isRunning { process.terminate() }
+        liveControlProcess = nil
+    }
+
+    // Wiederholt das aktuelle zusammengesetzte Standbild mit höchstens ca. 8 fps.
+    // Die Live-Modus-Aktivierung des LF1 ist weiterhin nicht bekannt.
+    func startLiveStreaming() {
+        guard liveTask == nil, !isLiveStreaming, !isUploading else { return }
+        let octets = lf1Address.split(separator: ".", omittingEmptySubsequences: false)
+        guard octets.count == 4,
+              octets.allSatisfy({ part in
+                  guard let value = UInt8(part), !part.isEmpty else { return false }
+                  return String(value) == part
+              }),
+              let url = URL(string: "http://\(lf1Address):7344/livelight/frame")
+        else {
+            uploadStatus = "Live-Start fehlgeschlagen: IP oder Mapping-Bild ungültig"
+            return
+        }
+
+        let confirmation = NSAlert()
+        confirmation.messageText = "LF1-Livebild starten?"
+        confirmation.informativeText = "Bis zu 8 JPEG-Bilder/Sekunde. Optional bleibt eine experimentelle gRPC-Sitzung offen. Die fehleranfälligen 150-ms-Testbefehle aus Version 1.2 wurden entfernt; die Live-Aktivierung ist weiterhin nicht verifiziert. Creator vorher vollständig beenden."
+        confirmation.alertStyle = .warning
+        confirmation.addButton(withTitle: "Live starten")
+        confirmation.addButton(withTitle: "Abbrechen")
+        guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: config)
+        liveSession = session
+        liveFrameCount = 0
+        startExperimentalLF1Control()
+        isLiveStreaming = true
+        uploadStatus = "Livebild läuft – Mapping wird laufend gerendert …"
+        liveTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.isLiveStreaming = false
+                self.liveTask = nil
+                session.invalidateAndCancel()
+                self.liveSession = nil
+                self.stopExperimentalLF1Control()
+            }
+            while !Task.isCancelled {
+                let started = ContinuousClock.now
+                let size = CGSize(width: 1920, height: 1080)
+                let frame = self.compositeImageAtFullHD() ?? NSImage(size: size)
+                guard let jpeg = LF1JPEGEncoder.encode(image: frame, width: 1920, height: 1080) else {
+                    self.uploadStatus = "Live gestoppt: JPEG konnte nicht erzeugt werden"
+                    break
+                }
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+                request.setValue("Lightform HTTP Client", forHTTPHeaderField: "User-Agent")
+                request.setValue("*/*", forHTTPHeaderField: "Accept")
+                request.timeoutInterval = 3
+                do {
+                    let (_, response) = try await session.upload(for: request, from: jpeg)
+                    guard !Task.isCancelled else { break }
+                    guard let http = response as? HTTPURLResponse,
+                          (200..<300).contains(http.statusCode) else {
+                        self.uploadStatus = "Live gestoppt: LF1 antwortet nicht mit HTTP 2xx"
+                        break
+                    }
+                    self.liveFrameCount += 1
+                    if self.liveFrameCount % 8 == 0 || self.liveFrameCount == 1 {
+                        self.uploadStatus = "Livebild: \(self.liveFrameCount) Bilder bestätigt (HTTP \(http.statusCode))"
+                    }
+                } catch {
+                    if !Task.isCancelled { self.uploadStatus = "Live gestoppt: \(error.localizedDescription)" }
+                    break
+                }
+                let elapsed = started.duration(to: .now)
+                let remaining = Duration.milliseconds(125) - elapsed
+                if remaining > .zero {
+                    try? await Task.sleep(for: remaining)
+                }
+            }
+        }
+    }
+
+    func stopLiveStreaming() {
+        guard isLiveStreaming else { return }
+        liveTask?.cancel()
+        liveSession?.invalidateAndCancel()
+        stopExperimentalLF1Control()
+        isLiveStreaming = false
+        uploadStatus = "Livebild gestoppt (\(liveFrameCount) Bilder übertragen)"
+    }
+
+    private func compositeImageAtFullHD() -> NSImage? {
+        compositeImage(size: CGSize(width: 1920, height: 1080))
+    }
+
+    func showProjectionWindow() {
+        let content = ProjectionView(mapping: self)
+        if let window = projectionWindow {
+            window.contentView = NSHostingView(rootView: content)
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            let window = NSWindow(
+                contentRect: NSRect(x: 120, y: 120, width: 960, height: 540),
+                styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                backing: .buffered, defer: false)
+            window.title = "Open Lightform – Projektionsvorschau (lokal)"
+            window.contentView = NSHostingView(rootView: content)
+            window.isReleasedWhenClosed = false
+            window.makeKeyAndOrderFront(nil)
+            projectionWindow = window
+        }
+        notice = "Projektionsvorschau aktualisiert. Fenster auf zweiten Bildschirm ziehen; keine LF1-Übertragung."
+    }
+
+    // Zusammengesetzte Projektionsausgabe: sichtbare Bildflächen in Ebenenreihenfolge.
+    // Transparenz wird berücksichtigt, Hintergrund/Raster/Griffe werden nicht exportiert.
+    func exportCompositePNG() {
+        let size = exportSize
+        let visible = surfaces.filter { $0.isVisible && $0.opacity > 0 }
+        let layers: [(NSImage, MappingSurface)] = visible.compactMap { surface in
+            guard let image = imageFor(surface) else { return nil }
+            return (image, surface)
+        }
+        guard !layers.isEmpty else {
+            notice = "Keine sichtbaren Bildflächen für den Gesamtexport vorhanden"
+            return
+        }
+        guard let png = PerspectiveRenderer.renderComposite(layers: layers, size: size) else {
+            notice = "Gesamtexport konnte nicht gerendert werden"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "Open Lightform-Gesamtprojektion.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try png.write(to: url, options: .atomic)
+            notice = "Gesamte Projektion exportiert: \(url.lastPathComponent)"
+        } catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+    }
+    // Export rendert eine einzelne ausgewählte Fläche auf transparenter Leinwand.
+    func exportPNG() {
+        guard let id = selectedID,
+              let surface = surfaces.first(where: {$0.id == id}),
+              let image = imageFor(surface),
+              let png = PerspectiveRenderer.render(image: image, surface: surface, size: exportSize) else {
+            notice = "Für den PNG-Export ein Bild laden und eine Fläche auswählen"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "Open Lightform-Mapping.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try png.write(to: url, options: .atomic); notice = "PNG exportiert: \(url.lastPathComponent)" }
+        catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+    }
+}
+
+// JPEG hat keine Transparenz: Alpha-Flächen werden auf schwarzem Hintergrund ausgegeben.
+enum LF1JPEGEncoder {
+    static func encode(image: NSImage, width: Int, height: Int) -> Data? {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        NSColor.black.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height),
+                   from: .zero, operation: .sourceOver, fraction: 1)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.88])
+    }
+}
+
+// Core Image erzeugt die tatsächliche perspektivische Bildverzerrung (nicht nur einen Rahmen).
+enum PerspectiveRenderer {
+    static let context: CIContext = {
+        if let device = MTLCreateSystemDefaultDevice() {
+            return CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+        }
+        return CIContext(options: [.useSoftwareRenderer: true])
+    }()
+
+    static func composite(layers: [(NSImage, MappingSurface)], size: CGSize) -> CGImage? {
+        let canvas = CGRect(origin: .zero, size: size)
+        let context = Self.context
+        var composition = CIImage(color: .clear).cropped(to: canvas)
+        for (image, surface) in layers {
+            guard let warped = warp(image: image, surface: surface, size: size) else { continue }
+            let alpha = CGFloat(min(1, max(0, surface.opacity)))
+            let matrix = CIFilter.colorMatrix()
+            matrix.inputImage = warped
+            matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: alpha)
+            guard let adjusted = matrix.outputImage else { continue }
+            switch surface.blend {
+            case "Addieren": composition = adjusted.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: composition])
+            case "Multiplizieren": composition = adjusted.applyingFilter("CIMultiplyBlendMode", parameters: [kCIInputBackgroundImageKey: composition])
+            case "Negativ multiplizieren": composition = adjusted.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: composition])
+            default: composition = adjusted.composited(over: composition)
+            }
+            composition = composition.cropped(to: canvas)
+        }
+        let black = CIImage(color: CIColor(red:0,green:0,blue:0,alpha:1)).cropped(to:canvas)
+        return context.createCGImage(composition.composited(over:black), from: canvas)
+    }
+
+    static func renderComposite(layers: [(NSImage, MappingSurface)], size: CGSize) -> Data? {
+        guard let cg = composite(layers: layers, size: size) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+    }
+    static func warp(image: NSImage, surface: MappingSurface, size: CGSize) -> CIImage? {
+        guard surface.corners.count == 4,
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cg)
+        let w = size.width, h = size.height
+        var scaled = input.transformed(by: CGAffineTransform(scaleX: w / input.extent.width, y: h / input.extent.height))
+        if let data = surface.maskPNG {
+            guard let mask = CIImage(data:data), !mask.extent.isEmpty else { return nil }
+            let scaledMask = mask.transformed(by: CGAffineTransform(scaleX: w/mask.extent.width, y: h/mask.extent.height))
+            scaled = scaled.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: scaled.extent),
+                kCIInputMaskImageKey: scaledMask
+            ])
+        }
+        let filter = CIFilter.perspectiveTransform()
+        filter.inputImage = scaled
+        // CI-Koordinaten haben ihren Ursprung unten links.
+        let c = surface.corners
+        func point(_ i: Int) -> CGPoint { CGPoint(x: c[i].x * w, y: (1 - c[i].y) * h) }
+        filter.topLeft = point(0)
+        filter.topRight = point(1)
+        filter.bottomRight = point(2)
+        filter.bottomLeft = point(3)
+        let canvas = CGRect(origin:.zero,size:size)
+        let corners = (0..<4).map { point($0) }
+        guard let output = filter.outputImage, let matte = footprint(corners,size:size) else { return nil }
+        return output.cropped(to:canvas).applyingFilter("CIBlendWithMask",parameters:[
+            kCIInputMaskImageKey:matte,
+            kCIInputBackgroundImageKey:CIImage(color:.clear).cropped(to:canvas)
+        ])
+    }
+
+    // Cache by exact projector-space geometry so moving a corner invalidates its matte.
+    private static let footprints = NSCache<NSString,CIImage>()
+    private static func footprint(_ points:[CGPoint],size:CGSize) -> CIImage? {
+        let w=Int(size.width), h=Int(size.height)
+        guard w>0,h>0,points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return nil }
+        let key = ("\(w)x\(h):"+points.map { "\($0.x),\($0.y)" }.joined(separator:"/")) as NSString
+        if let cached=footprints.object(forKey:key) { return cached }
+        guard let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else { return nil }
+        ctx.setFillColor(gray:0,alpha:1)
+        ctx.fill(CGRect(origin:.zero,size:size))
+        ctx.setFillColor(gray:1,alpha:1)
+        ctx.addLines(between:points)
+        ctx.closePath()
+        ctx.fillPath()
+        guard let cg=ctx.makeImage() else { return nil }
+        let matte=CIImage(cgImage:cg)
+        footprints.totalCostLimit=32*1024*1024
+        footprints.setObject(matte,forKey:key,cost:w*h)
+        return matte
+    }
+
+    static func render(image: NSImage, surface: MappingSurface, size: CGSize) -> Data? {
+        guard let output = warp(image: image, surface: surface, size: size) else { return nil }
+        let canvas = CGRect(origin: .zero, size: size)
+        let context = Self.context
+        guard let rendered = context.createCGImage(output, from: canvas) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: rendered)
+        return rep.representation(using: .png, properties: [:])
+    }
+}
+
+// Reine lokale Kalibriermuster. Sie werden niemals automatisch zum LF1 gesendet.
+enum CalibrationRenderer {
+    static func render(style: MappingModel.CalibrationStyle, size: CGSize) -> Data? {
+        let width = Int(size.width), height = Int(size.height)
+        guard width > 0, height > 0 else { return nil }
+        let image = NSImage(size: size)
+        image.lockFocus()
+        defer { image.unlockFocus() }
+        let bounds = NSRect(origin: .zero, size: size)
+        (style == .white ? NSColor.white : NSColor.black).setFill()
+        bounds.fill()
+        if style == .grid {
+            NSColor.white.withAlphaComponent(0.75).setStroke()
+            let lines = NSBezierPath()
+            lines.lineWidth = 1
+            for x in stride(from: 0, through: width, by: max(1, width / 16)) {
+                lines.move(to: NSPoint(x: x, y: 0))
+                lines.line(to: NSPoint(x: x, y: height))
+            }
+            for y in stride(from: 0, through: height, by: max(1, height / 9)) {
+                lines.move(to: NSPoint(x: 0, y: y))
+                lines.line(to: NSPoint(x: width, y: y))
+            }
+            lines.stroke()
+            NSColor.systemRed.setStroke()
+            let cross = NSBezierPath()
+            cross.lineWidth = 3
+            cross.move(to: NSPoint(x: width / 2, y: 0))
+            cross.line(to: NSPoint(x: width / 2, y: height))
+            cross.move(to: NSPoint(x: 0, y: height / 2))
+            cross.line(to: NSPoint(x: width, y: height / 2))
+            cross.stroke()
+        } else if style == .checkerboard {
+            let columns = 16, rows = 9
+            for row in 0..<rows {
+                for col in 0..<columns where (row + col) % 2 == 0 {
+                    NSColor.white.setFill()
+                    NSRect(x: CGFloat(col) * size.width / CGFloat(columns),
+                           y: CGFloat(row) * size.height / CGFloat(rows),
+                           width: size.width / CGFloat(columns),
+                           height: size.height / CGFloat(rows)).fill()
+                }
+            }
+        }
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
+}
+
+struct MappingEditorView: View {
+    @StateObject private var mapping = MappingModel()
+    @State private var selecting = false
+    @State private var editingMask = false
+    @State private var dragOrigin: MappingPoint?
+
+    private func preview(for surface: MappingSurface, size: CGSize) -> NSImage? {
+        guard mapping.showWarp, let image = mapping.imageFor(surface),
+              let warped = PerspectiveRenderer.warp(image: image, surface: surface, size: size),
+              let cg = PerspectiveRenderer.context.createCGImage(warped, from: CGRect(origin: .zero, size: size)) else { return nil }
+        return NSImage(cgImage: cg, size: size)
+    }
+
+
+    @State private var devicePanel = false
+    @StateObject private var device = DeviceModel()
+
+    private let panelColor = Color(white: 0.105)
+    private let stageColor = Color(white: 0.14)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolBar
+            Divider()
+            HStack(spacing: 0) {
+                layers.frame(width: 185)
+                Divider()
+                VStack(spacing: 0) {
+                    HStack {
+                        Image(systemName: "square.dashed")
+                        Text(mapping.scenes[mapping.activeIndex].name).fontWeight(.medium)
+                        Spacer()
+                    }.padding(.horizontal, 14).frame(height: 34)
+                    canvas.padding(8).background(stageColor)
+                    Divider()
+                    SceneStrip(mapping: mapping)
+                }
+                Divider()
+                inspector.frame(width: 265)
+            }
+            Divider()
+            HStack {
+                if mapping.deviceBusy { ProgressView().controlSize(.small) }
+                Text(mapping.notice).lineLimit(2).textSelection(.enabled)
+                Spacer()
+                Text(mapping.uploadStatus).lineLimit(2)
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 30)
+        }
+        .background(panelColor).preferredColorScheme(.dark).disabled(mapping.deviceBusy)
+        .sheet(isPresented: $selecting) {
+            SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, commit: mapping.addMask)
+        }
+        .sheet(isPresented: $devicePanel) {
+            VStack {
+                TabView {
+                    DeviceStatusView(device: device).tabItem { Text("LF1-Gerät") }
+                    LF1ProtocolAnalysisView().tabItem { Text("Protokollanalyse") }
+                }
+                Button("Schließen") { devicePanel = false }.keyboardShortcut(.cancelAction)
+            }.padding().frame(width: 800, height: 560).onDisappear { device.shutdown() }
+        }
+    }
+
+    private var toolBar: some View {
+        HStack(spacing: 12) {
+            Menu {
+                Button("Projekt öffnen …") { mapping.loadProject() }
+                Button("Projekt speichern …") { mapping.saveProject() }
+                Divider()
+                Button("Fläche als PNG …") { mapping.exportPNG() }
+                Button("Gesamt-PNG …") { mapping.exportCompositePNG() }
+            } label: { Label("Datei", systemImage: "folder") }.fixedSize()
+            Divider().frame(height: 20)
+            Button { selecting = true } label: { Label("Auswahl", systemImage: "wand.and.stars") }
+            Button { mapping.addSurface() } label: { Label("Fläche", systemImage: "plus.rectangle") }
+            Menu("Medien") {
+                Button("Hintergrund importieren …") { mapping.importImage() }
+                Button("Bilder und Videos importieren …") { mapping.addMedia() }
+            }.fixedSize()
+            Menu("Ausgabe") {
+                Button("Einzelbild an LF1 senden") { mapping.uploadToLF1() }
+                    .disabled(mapping.isUploading || mapping.isLiveStreaming)
+                Toggle("gRPC-Sitzung", isOn: $mapping.experimentalControl)
+                Button(mapping.isLiveStreaming ? "Live stoppen" : "Live starten (8 fps)") {
+                    if mapping.isLiveStreaming { mapping.stopLiveStreaming() } else { mapping.startLiveStreaming() }
+                }.disabled(mapping.isUploading)
+            }.fixedSize()
+            Spacer()
+            Button { mapping.showProjectionWindow() } label: { Label("Vorschau", systemImage: "display") }
+            Button { mapping.performDeviceAction(.publish) } label: {
+                Label("Show veröffentlichen", systemImage: "square.and.arrow.up")
+            }.buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
+                .disabled(mapping.deviceUnavailable)
+            Button { devicePanel = true } label: { Image(systemName: "slider.horizontal.3") }
+                .help("Gerätesteuerung und Diagnose").accessibilityLabel("Gerätesteuerung und Diagnose")
+        }.padding(.horizontal, 12).frame(height: 48)
+    }
+
+    private func layerSource(_ surface: MappingSurface) -> String? {
+        if let id = surface.effect {
+            if let original = OriginalDefinition.all.first(where: { $0.id == id }) { return original.title }
+            if SurfaceEffects.names.indices.contains(id) { return SurfaceEffects.names[id] }
+            if (36..<116).contains(id) {
+                return SurfaceEffects.motifs[(id-36)/4] + " · " + SurfaceEffects.spaces[(id-36)%4]
+            }
+        }
+        if let id = surface.mediaID { return mapping.media.first(where: { $0.id == id })?.name }
+        return surface.usesScanImage == true ? "Scanbild" : nil
+    }
+
+    private var layers: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("EBENEN").font(.caption.bold()).tracking(1.4)
+                Spacer()
+                Button { mapping.addSurface() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.plain).help("Fläche hinzufügen").accessibilityLabel("Fläche hinzufügen")
+            }.padding(12)
+            Divider()
+            List(selection: $mapping.selectedID) {
+                ForEach(mapping.surfaces.reversed()) { surface in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(surface.name, systemImage: surface.isVisible ? "square.3.layers.3d" : "eye.slash")
+                            .lineLimit(1)
+                        if let source = layerSource(surface) {
+                            Label(source, systemImage: "sparkles").font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1).padding(.leading, 13)
+                        }
+                    }.padding(.vertical, 4).tag(surface.id)
+                }
+            }.listStyle(.sidebar).scrollContentBackground(.hidden)
+        }
+    }
+
+    private var canvas: some View {
+        GeometryReader { geo in
+            let w = min(geo.size.width, geo.size.height * 16 / 9)
+            let h = w * 9 / 16
+            ZStack {
+                Color.black
+                if mapping.showBackground, let image = mapping.image {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .frame(width: w, height: h).opacity(mapping.surfaces.contains(where: { $0.isVisible }) ? 0.45 : 1.0)
+                } else if mapping.image == nil && mapping.surfaces.isEmpty {
+                    Text("Bild importieren und Fläche hinzufügen")
+                        .foregroundStyle(.gray)
+                }
+                if mapping.showGrid {
+                    Path { path in
+                        for i in 1..<10 {
+                            let x = w * CGFloat(i) / 10
+                            let y = h * CGFloat(i) / 10
+                            path.move(to: CGPoint(x: x,y: 0)); path.addLine(to: CGPoint(x: x,y: h))
+                            path.move(to: CGPoint(x: 0,y: y)); path.addLine(to: CGPoint(x: w,y: y))
+                        }
+                    }.stroke(.white.opacity(0.16), lineWidth: 0.6)
+                }
+                ForEach(mapping.surfaces.filter(\.isVisible)) { surface in
+                    if surface.corners.count == 4 {
+                        let selected = mapping.selectedID == surface.id
+                        let points = surface.corners.map { CGPoint(x: $0.x * w, y: $0.y * h) }
+                        let quad = Path { path in
+                            path.move(to: points[0])
+                            for p in points.dropFirst() { path.addLine(to: p) }
+                            path.closeSubpath()
+                        }
+                        TimelineView(.animation(minimumInterval: 1.0 / 15,
+                            paused: surface.effect == nil && !mapping.media.contains(where: { $0.id == surface.mediaID && $0.kind == .video }))) { _ in
+                        if let warped = preview(for: surface, size: CGSize(width: 1280, height: 720)) {
+                            Image(nsImage: warped).resizable().interpolation(.high)
+                                .frame(width: w, height: h).opacity(surface.opacity).allowsHitTesting(false)
+                        } else {
+                            Color.clear
+                        }
+                        }
+                        quad.stroke(selected ? .yellow : .cyan, lineWidth: selected ? 2.5 : 1.5)
+                            .contentShape(quad)
+                            .onTapGesture { mapping.selectedID = surface.id }
+                        if selected {
+                            ForEach(0..<4, id: \.self) { corner in
+                                Circle().fill(.yellow).overlay(Circle().stroke(.black, lineWidth: 1))
+                                    .frame(width: 16, height: 16)
+                                    .position(points[corner])
+                                    .gesture(DragGesture(minimumDistance: 1)
+                                        .onChanged { value in
+                                            guard let idx = mapping.surfaces.firstIndex(where: {$0.id == surface.id}) else { return }
+                                            if dragOrigin == nil {
+                                                mapping.checkpoint()
+                                                dragOrigin = mapping.surfaces[idx].corners[corner]
+                                            }
+                                            guard let start = dragOrigin else { return }
+                                            mapping.surfaces[idx].corners[corner] = MappingPoint(
+                                                x: start.x + value.translation.width / max(1,w),
+                                                y: start.y + value.translation.height / max(1,h)).clamped()
+                                        }
+                                        .onEnded { _ in dragOrigin = nil })
+                            }
+                        }
+                        Text(surface.name).font(.caption2.bold())
+                            .padding(4).background(.black.opacity(0.65))
+                            .position(x: points[0].x + 38, y: points[0].y - 12)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .frame(width: w, height: h).clipped()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var inspector: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                projectControls
+                canvasControls
+                surfaceControls
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var projectControls: some View {
+        Text("LIGHTFORM LF1").font(.caption.bold()).tracking(1.4)
+        TextField("LF1-Adresse", text: $mapping.lf1Address)
+        Button { mapping.performDeviceAction(.scan) } label: {
+            Label("Neuer Scan", systemImage: "viewfinder").frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
+        Menu("Weitere Scans") {
+            Button("Letzten Scan vom LF1 holen") { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
+            Button("LF1-Scanordner öffnen …") { mapping.importDeviceScan() }.disabled(mapping.scanning)
+            Button(mapping.scanning ? "Mac-Scan abbrechen" : "Mit Mac-Kamera scannen") { mapping.toggleScan() }
+        }
+        Divider()
+        Text("PROJEKT").font(.caption.bold()).tracking(1.4)
+        TextField("Projektname", text: $mapping.title)
+        Picker("Ausgabe", selection: Binding<Int>(
+            get: { Int(mapping.exportSize.width) },
+            set: { mapping.exportSize = $0 == 1920 ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720) }
+        )) {
+            Text("1280 × 720").tag(1280)
+            Text("1920 × 1080").tag(1920)
+        }.controlSize(.small)
+        AudioControls(audio: mapping.audio) { mapping.notice = $0 }.onDisappear { mapping.audio.stop() }
+        Divider()
+    }
+
+    @ViewBuilder private var canvasControls: some View {
+        Text("ARBEITSFLÄCHE").font(.caption.bold()).tracking(1.4)
+        Button("Flächen erkennen") { mapping.detectSurfaces() }.disabled(mapping.image == nil)
+        Toggle("Perspektivische Vorschau", isOn: $mapping.showWarp)
+        if mapping.selectedID != nil {
+            DisclosureGroup("Eckpunkte feinjustieren") {
+            ForEach(0..<4, id: \.self) { corner in
+                HStack(spacing: 4) {
+                    Text(["OL", "OR", "UR", "UL"][corner]).frame(width: 24)
+                    Button("←") { mapping.nudgeSelectedCorner(corner, dx: -0.001, dy: 0) }
+                    Button("→") { mapping.nudgeSelectedCorner(corner, dx: 0.001, dy: 0) }
+                    Button("↑") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: -0.001) }
+                    Button("↓") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: 0.001) }
+                }.buttonStyle(.borderless)
+            }
+        }
+        }
+        Toggle("Scan als Zeichenhilfe einblenden", isOn: $mapping.showBackground)
+        Toggle("Raster anzeigen", isOn: $mapping.showGrid)
+    }
+
+    @ViewBuilder private var surfaceControls: some View {
+        if let id = mapping.selectedID,
+           let index = mapping.surfaces.firstIndex(where: {$0.id == id}) {
+            Divider()
+            Text("FLÄCHE").font(.caption.bold()).tracking(1.4)
+            TextField("Name", text: $mapping.surfaces[index].name)
+            Toggle("Fläche sichtbar", isOn: $mapping.surfaces[index].isVisible)
+            HStack {
+                Text("Deckkraft")
+                Slider(value: $mapping.surfaces[index].opacity, in: 0...1)
+            }
+            if mapping.surfaces[index].maskPNG != nil {
+                Button("Maske bearbeiten") { editingMask = true }
+                    .sheet(isPresented: $editingMask) {
+                        SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: mapping.surfaces[index].maskPNG) { png in
+                            mapping.checkpoint()
+                            mapping.surfaces[index].maskPNG = png
+                        }
+                    }
+            }
+            Picker("Mischmodus", selection: Binding(get: { mapping.surfaces[index].blend ?? "Normal" },
+                set: { mapping.checkpoint(); mapping.surfaces[index].blend = $0 })) {
+                ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text($0) }
+            }
+            Picker("Effekt", selection: Binding<Int>(
+                get: { mapping.surfaces[index].effect ?? -1 },
+                set: { value in
+                    mapping.checkpoint()
+                    mapping.surfaces[index].originalSettings = nil
+                    mapping.surfaces[index].effect = value < 0 ? nil : value
+                }
+            )) {
+                Text("Medienquelle").tag(-1)
+                Section("Lightform Creator") {
+                    ForEach(OriginalDefinition.all) { def in Text(def.title).tag(def.id) }
+                }
+                Section("Generatoren") {
+                    ForEach(Array(0...9) + Array(16...27), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
+                }
+                ForEach(0..<20,id: \.self) { motif in
+                    Section(SurfaceEffects.motifs[motif]) {
+                        ForEach(0..<4,id: \.self) { style in
+                            Text(SurfaceEffects.motifs[motif]+" · "+SurfaceEffects.spaces[style]).tag(36+motif*4+style)
+                        }
+                    }
+                }
+                Section("Referenzbild") {
+                    ForEach(Array(10...12) + Array(28...31), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
+                }
+                Section("Scankarten") {
+                    ForEach(Array(13...15) + Array(32...35), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
+                }
+            }
+            if mapping.surfaces[index].effect != nil {
+                Text("Audio-Stärke").font(.caption)
+                Slider(value: Binding(get: { mapping.surfaces[index].audioStrength ?? 0 },
+                    set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1)
+                Text("Geschwindigkeit").font(.caption)
+                Slider(value: Binding(get: { mapping.surfaces[index].speed ?? 1 },
+                    set: { mapping.surfaces[index].speed = $0 }), in: 0...4)
+                if let def = OriginalDefinition.all.first(where: { $0.id == mapping.surfaces[index].effect }) {
+                    OriginalControls(definition:def,settings:$mapping.surfaces[index].originalSettings)
+                } else {
+                Text("Mustergröße / Frequenz").font(.caption)
+                Slider(value: Binding(get: { mapping.surfaces[index].scale ?? 1 },
+                    set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4)
+                }
+            }
+            Text("Bildquelle").font(.caption.bold())
+            Picker("Bildquelle", selection: Binding<String>(
+                get: { mapping.surfaces[index].mediaID?.uuidString ?? (mapping.surfaces[index].usesScanImage == true ? "scan" : "none") },
+                set: { mapping.assignMedia($0) }
+            )) {
+                Text("Keine Quelle").tag("none")
+                Text("Scanbild projizieren").tag("scan")
+                ForEach(mapping.media) { asset in
+                    Text(asset.name).tag(asset.id.uuidString)
+                }
+            }
+            .labelsHidden()
+            if mapping.media.contains(where: { $0.kind == .video }) {
+                Text("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Nach vorn") { mapping.moveSelected(1) }
+                Button("Nach hinten") { mapping.moveSelected(-1) }
+            }
+            Button("Fläche duplizieren") { mapping.duplicateSelected() }
+            Text("Vier gelbe Eckpunkte mit der Maus ziehen.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Fläche zurücksetzen") { mapping.resetSelected() }
+            Button("Rückgängig") { mapping.undo() }
+            Button("Fläche löschen", role: .destructive) { mapping.removeSelected() }
+        } else {
+            Text("Fläche auswählen, um die Ecken zu bearbeiten.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Rückgängig") { mapping.undo() }
+        }
+    }
+}
+
+struct DeviceStatusView: View {
+    @ObservedObject var device: DeviceModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Lightform LF1 · Diagnose").font(.title2.bold())
+                Spacer()
+                Text("Nur lesend").foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("LF1-IP")
+                TextField("IP-Adresse", text: $device.address).frame(width: 190)
+                Text("Port 50051").foregroundStyle(.secondary)
+                Spacer()
+                Button("TCP testen") { device.testTCP() }
+                Button("Gerätedaten lesen") { device.startReadOnly() }.disabled(device.running).buttonStyle(.borderedProminent)
+                Button("Stoppen") { device.stopStream() }.disabled(!device.running)
+            }
+            GroupBox("Gerät") {
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent("Verbindung", value: device.status)
+                    LabeledContent("Firmware", value: device.firmware)
+                    LabeledContent("Projekt (erkannt)", value: device.projectName)
+                    LabeledContent("Folie (erkannt)", value: device.slideName)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            }
+            Text("Empfangene Meldungen").font(.headline)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(device.messages.enumerated()), id: \.offset) { _, message in
+                        Text(message).font(.system(.caption, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    }
+                }.padding(10)
+            }.background(.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(20)
+    }
+}
+
+
+// Offline-Analyse gespeicherter LF1-Netzwerkmitschnitte.
+// Führt ausschließlich einen lokalen Python-Prozess aus. Keine Netzwerkbefehle.
+struct LF1ProtocolAnalysisView: View {
+    @State private var report = "Noch keine PCAP-Datei geöffnet."
+    @State private var fileName = "–"
+    @State private var busy = false
+
+    private let findings = [
+        "Bestätigt: LF1 nutzt HTTP/2 und gRPC über TCP-Port 50051.",
+        "Bestätigt: gRPC-Pfad /metarpc.MetaRPC/Talk.",
+        "In den Aufzeichnungen sichtbar: PROJECT_PLAY, PROJECT_PAUSE, PROJECT_STOP, PROJECT_NEXT_SLIDE, PROJECT_PREV_SLIDE und PROJECT_SET_SLIDE.",
+        "Bestätigt durch Creator-Mitschnitt: POST http://LF1:7344/livelight/frame mit image/jpeg und HTTP 200. Dies ist eine Livebild-Schnittstelle, kein bestätigter Projektdatei-Upload.",
+        "Kurze Client-Nachrichten wurden aufgezeichnet, sind aber noch nicht eindeutig bestimmten Aktionen zugeordnet."
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("LF1-Protokollanalyse").font(.title2.bold())
+                Spacer()
+                Text("Offline · keine Befehle an den LF1")
+                    .foregroundStyle(.secondary)
+            }
+            GroupBox("Gesicherte Erkenntnisse") {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(findings, id: \.self) { finding in
+                        Text("• " + finding).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.padding(8)
+            }
+            HStack {
+                Button("PCAP-Datei untersuchen …") { openCapture() }
+                    .disabled(busy)
+                    .buttonStyle(.borderedProminent)
+                Text(fileName).foregroundStyle(.secondary)
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+            }
+            Text("Analyseergebnis (nur lokal)").font(.headline)
+            ScrollView {
+                Text(report)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(12)
+            }
+            .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            Text("Unterstützt klassische Ethernet-PCAP-Dateien. Bei unvollständigen Mitschnitten können Analysefehler auftreten. Die Analyse beweist keine sichere Bildübertragung.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(20)
+    }
+
+    private func openCapture() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "pcap")!]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let capture = panel.url else { return }
+        fileName = capture.lastPathComponent
+        guard let script = Bundle.main.url(forResource: "lf1_analyzer", withExtension: "py") else {
+            report = "Fehler: lf1_analyzer.py fehlt im App-Paket."
+            return
+        }
+        busy = true
+        report = "Analysiere " + fileName + " …"
+        let path = capture.path
+        let scriptPath = script.path
+        Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+            p.arguments = [scriptPath, path]
+            let output = Pipe()
+            p.standardOutput = output
+            p.standardError = output
+            let result: String
+            do {
+                try p.run()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                result = String(data: data, encoding: .utf8) ?? "Ausgabe konnte nicht dekodiert werden."
+            } catch {
+                result = "Analyse fehlgeschlagen: " + error.localizedDescription
+            }
+            await MainActor.run {
+                self.report = result.isEmpty ? "Keine auswertbaren TCP-Daten gefunden." : result
+                self.busy = false
+            }
+        }
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        MappingEditorView().frame(minWidth: 980, minHeight: 650)
+    }
+}
+
+private struct ProjectionView: View {
+    @ObservedObject var mapping: MappingModel
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+            ZStack {
+                Color.black
+                if let frame = mapping.compositeImage() {
+                    Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
+                }
+            }
+        }
+    }
+}
+
+private final class MovieTexture {
+    private let player: AVPlayer
+    private let output: AVPlayerItemVideoOutput
+    private var last: NSImage?
+    private var observer: NSObjectProtocol?
+
+    init(url: URL) {
+        let item = AVPlayerItem(url: url)
+        output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        item.add(output)
+        player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .none
+        observer = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
+            object: item, queue: .main) { [weak self] _ in
+                self?.player.seek(to: .zero)
+                self?.player.play()
+            }
+        player.play()
+    }
+
+    func frame() -> NSImage? {
+        let time = player.currentTime()
+        if output.hasNewPixelBuffer(forItemTime: time),
+           let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+            let input = CIImage(cvPixelBuffer: buffer)
+            if let cg = PerspectiveRenderer.context.createCGImage(input, from: input.extent) {
+                last = NSImage(cgImage: cg, size: input.extent.size)
+            }
+        }
+        return last
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        player.pause()
+    }
+}
+
+private final class SurfaceEffects {
+    let queue: MTLCommandQueue
+    let pipeline: MTLComputePipelineState
+    let texture: MTLTexture
+    let context: CIContext
+    let start = ProcessInfo.processInfo.systemUptime
+
+    init?() {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue(),
+              let function = device.makeDefaultLibrary()?.makeFunction(name: "surfaceEffect"),
+              let pipeline = try? device.makeComputePipelineState(function: function) else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+            width: 640, height: 360, mipmapped: false)
+        descriptor.usage = [.shaderWrite, .shaderRead]
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        self.texture = texture
+        self.queue = queue
+        self.pipeline = pipeline
+        self.context = CIContext(mtlDevice: device)
+    }
+
+    static let motifs = ["Seidenbruch","Blitzadern","Glaslamellen","Seeanemonen","Glühschwarm","Höhenlinien","Drahtfiguren","Diamantfalten","Biomembran","Lichtschalter","Interferenznetz","Rauchfäden","Finsternis","Kristalltreppe","Magnetpole","Flügeladern","Prismenregen","Lichtzopf","Gezeitenwirbel","Nachtlaternen"]
+    static let spaces = ["Freifeld","Strudel","Polartunnel","Spiegelkabinett"]
+    static let names = ["Farbstreifen","Ringe","Wellen","Spirale","Schachbrett","Plasma","Kaleidoskop","Funkeln","Lichtbahnen","Regen","Scan-Kanten","Scan-Isolinien","Scan-Farben","Streiflicht (Normalenkarte)","LF1-Disparitätswellen","LF1-Maskendistanz","Wasserlicht","Kristallzellen","Windrad","Orbitalperlen","Lichtfenster","Doppelwellen","Radar","Sterntunnel","Lichtgewebe","Polarlicht","Pulszellen","Schraffur","Neonkonturen","Helligkeitswanderung","Rasterdruck","Reliefglut","Tiefenschnitt","Tiefenterrassen","Kanten-Echo","Konturenthüllung"]
+    private weak var cachedReference: NSImage?
+    private var scanTexture: MTLTexture?
+    private lazy var blank: MTLTexture? = {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+        desc.storageMode = .shared
+        let texture = queue.device.makeTexture(descriptor: desc)
+        var zero: UInt32 = 0
+        texture?.replace(region: MTLRegionMake2D(0,0,1,1), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 4)
+        return texture
+    }()
+
+    func frame(_ index: Int, speed: Double, scale: Double, modulation: Double, reference: NSImage?) -> NSImage? {
+        if cachedReference !== reference || reference == nil {
+            cachedReference = reference
+            scanTexture = nil
+            if let cg = reference?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                scanTexture = try? MTKTextureLoader(device: queue.device).newTexture(cgImage: cg, options: [.SRGB: false])
+            }
+        }
+        guard let scan = scanTexture ?? blank else { return nil }
+        guard let command = queue.makeCommandBuffer(),
+              let encoder = command.makeComputeCommandEncoder() else { return nil }
+        var params = SIMD4<Float>(Float((ProcessInfo.processInfo.systemUptime - start) * speed), Float(index), Float(scale), Float(modulation))
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(texture, index: 0)
+        encoder.setTexture(scan, index: 1)
+        encoder.setBytes(&params, length: MemoryLayout.size(ofValue: params), index: 0)
+        encoder.dispatchThreadgroups(MTLSize(width: 80, height: 45, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed, let input = CIImage(mtlTexture: texture, options: nil),
+              let cg = context.createCGImage(input, from: input.extent) else { return nil }
+        return NSImage(cgImage: cg, size: input.extent.size)
+    }
+}
+
+
+private struct SceneStrip: View {
+    @ObservedObject var mapping: MappingModel
+    @State private var confirmDelete = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("SZENEN").font(.caption.bold()).tracking(1.4)
+                Spacer()
+                Toggle("Show in Schleife",isOn:$mapping.loopShow).toggleStyle(.switch)
+                Menu {
+                    Button("Leere Szene") { mapping.addScene(copy:false) }
+                    Button("Aktuelle Szene duplizieren") { mapping.addScene(copy:true) }
+                    Divider()
+                    Button("Nach links") { mapping.shiftScene(-1) }.disabled(mapping.activeIndex==0)
+                    Button("Nach rechts") { mapping.shiftScene(1) }.disabled(mapping.activeIndex+1==mapping.scenes.count)
+                    Button("Szene löschen",role:.destructive) { confirmDelete=true }.disabled(mapping.scenes.count<2)
+                } label: { Label("Szenen",systemImage:"plus.rectangle.on.rectangle") }.fixedSize()
+            }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(mapping.scenes) { scene in
+                        let i = mapping.scenes.firstIndex(where:{ $0.id == scene.id }) ?? 0
+                        Button { mapping.selectScene(i) } label: {
+                            HStack {
+                                Image(systemName: "film").foregroundStyle(i == mapping.activeIndex ? Color.mint : Color.secondary)
+                                Text(scene.name).fontWeight(.semibold).lineLimit(1)
+                                Text("\(i==mapping.activeIndex ? mapping.movieSeconds:scene.seconds)s ×\(scene.repetitions)").font(.caption)
+                            }.padding(.horizontal,10).padding(.vertical,6)
+                                .background(i==mapping.activeIndex ? Color.teal.opacity(0.32):Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:7))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            HStack {
+                TextField("Szenenname",text:$mapping.scenes[mapping.activeIndex].name).frame(minWidth: 70, maxWidth: 165)
+                Stepper("\(mapping.movieSeconds) Sekunden",value:$mapping.movieSeconds,in:1...300)
+                Stepper("\(mapping.scenes[mapping.activeIndex].repetitions) Durchläufe",value:$mapping.scenes[mapping.activeIndex].repetitions,in:1...32)
+                Spacer()
+            }.controlSize(.small)
+        }.padding(12).background(Color(white: 0.105))
+        .disabled(mapping.deviceUnavailable)
+        .alert("Ausgewählte Szene löschen?",isPresented:$confirmDelete) {
+            Button("Abbrechen",role:.cancel) {}
+            Button("Löschen",role:.destructive) { mapping.removeScene() }
+        }
+    }
+}
