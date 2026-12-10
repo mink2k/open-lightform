@@ -29,7 +29,7 @@ jobs:
       - name: App prüfen und verpacken
         run: |
           app="dist/Open Lightform.app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Open Lightform"
+          lipo "$app/Contents/MacOS/Open Lightform" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
           for file in scan.py publisher.py maske.png vorlage.json; do
             test -s "$app/Contents/Resources/LF1Tools/$file"
