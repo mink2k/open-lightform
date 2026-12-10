@@ -1,0 +1,43 @@
+name: Mac-App bauen
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Xcode und Metal prüfen
+        run: |
+          xcodebuild -version
+          if ! xcrun -sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun -sdk macosx metal --version
+          fi
+      - name: Geometrie testen
+        run: |
+          cc Tests/ScanGeometryTest.c -lm -o "$RUNNER_TEMP/geometry-test"
+          "$RUNNER_TEMP/geometry-test"
+      - name: App für Apple Silicon und Intel bauen
+        run: bash Mac-App-bauen.command
+      - name: App prüfen und verpacken
+        run: |
+          app="dist/Open Lightform.app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Open Lightform"
+          codesign --verify --deep --strict "$app"
+          for file in scan.py publisher.py maske.png vorlage.json; do
+            test -s "$app/Contents/Resources/LF1Tools/$file"
+          done
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/Open-Lightform-Mac.zip
+          unzip -tq dist/Open-Lightform-Mac.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Open-Lightform-Mac.zip
+          archive: false
+          if-no-files-found: error
