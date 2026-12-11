@@ -53,7 +53,7 @@ struct OriginalControls: View {
     }
     var body: some View {
         if !definition.presets.isEmpty {
-            Menu("Creator-Preset laden") {
+            Menu(L10n.text("Creator-Preset laden")) {
                 ForEach(definition.presets.indices,id: \.self) { i in
                     Button(definition.presets[i].name) { settings = definition.presets[i].values }
                 }
@@ -81,7 +81,7 @@ struct OriginalControls: View {
                 }
             }
         }
-        Button("Originalwerte wiederherstellen") { settings = nil }
+        Button(L10n.text("Originalwerte wiederherstellen")) { settings = nil }
     }
 }
 
@@ -119,11 +119,11 @@ final class OriginalRenderer {
         do {
             let url=OriginalDefinition.directory.appendingPathComponent(def.name+".msl")
             guard FileManager.default.fileExists(atPath:url.path) else {
-                throw LF1Tools.error("Creator-Effekte importieren.command erneut ausführen und die App neu öffnen.")
+                throw LF1Tools.error(L10n.text("Creator-Effekte importieren.command erneut ausführen und die App neu öffnen."))
             }
             let code=try String(contentsOf:url,encoding:.utf8)
             let lib=try device.makeLibrary(source:code,options:nil)
-            guard let kernel=lib.makeFunction(name:"lfKernel") else { throw LF1Tools.error("Metal-Kernel fehlt: "+def.title) }
+            guard let kernel=lib.makeFunction(name:"lfKernel") else { throw LF1Tools.error(L10n.format("Metal-Kernel fehlt: %@", def.title)) }
             let p=try device.makeComputePipelineState(function:kernel)
             pipelines[def.id]=p
             return p
@@ -136,19 +136,19 @@ final class OriginalRenderer {
         if !source.hasPrefix("lightform:") {
             let url=OriginalDefinition.directory.appendingPathComponent(source)
             guard let im=NSImage(contentsOf:url)?.cgImage(forProposedRect:nil,context:nil,hints:nil)
-            else { throw LF1Tools.error("Effekttextur fehlt: "+source) }
+            else { throw LF1Tools.error(L10n.format("Effekttextur fehlt: %@", source)) }
             cg=im
         } else {
             let input = source == "lightform:scan_disparity" || (source == "lightform:scan_normals" && normals == nil) ? disp :
                 (source == "lightform:scan_normals" ? normals : rgb)
             guard let im=input?.cgImage(forProposedRect:nil,context:nil,hints:nil)
-            else { throw LF1Tools.error("Für diesen Effekt die passende Scanquelle laden: "+source) }
+            else { throw LF1Tools.error(L10n.format("Für diesen Effekt die passende Scanquelle laden: %@", source)) }
             switch source {
             case "lightform:scan_edge_distance","lightform:scan_edge_trace","lightform:scan_edge_distance_trace":
                 cg=try EdgeField.make(im,trace:source != "lightform:scan_edge_distance")
             case "lightform:scan_rgb_cartoonized":
                 let poster=CIImage(cgImage:im).applyingFilter("CIColorPosterize",parameters:["inputLevels":6])
-                guard let result=context.createCGImage(poster,from:poster.extent) else { throw LF1Tools.error("Farbkarte fehlgeschlagen") }
+                guard let result=context.createCGImage(poster,from:poster.extent) else { throw LF1Tools.error(L10n.text("Farbkarte fehlgeschlagen")) }
                 cg=result
             case "lightform:scan_normals" where normals == nil:
                 cg=try EdgeField.normalMap(im)
@@ -177,7 +177,7 @@ final class OriginalRenderer {
                 slots[i+2][j] = ["bool","long"].contains(field.type) ? Float(bitPattern:UInt32(bitPattern:Int32(clamping:Int(v.rounded())))) : Float(v)
             }
         }
-        guard let cmd=queue.makeCommandBuffer(),let enc=cmd.makeComputeCommandEncoder() else { throw LF1Tools.error("Metal-Encoder fehlt") }
+        guard let cmd=queue.makeCommandBuffer(),let enc=cmd.makeComputeCommandEncoder() else { throw LF1Tools.error(L10n.text("Metal-Encoder fehlt")) }
         enc.setComputePipelineState(pipe)
         slots.withUnsafeBytes { enc.setBytes($0.baseAddress!,length:$0.count,index:0) }
         enc.setTexture(target,index:1)
@@ -185,7 +185,7 @@ final class OriginalRenderer {
         enc.dispatchThreadgroups(MTLSize(width:80,height:45,depth:1),threadsPerThreadgroup:MTLSize(width:8,height:8,depth:1))
         enc.endEncoding();cmd.commit();cmd.waitUntilCompleted()
         guard cmd.status == .completed,let ci=CIImage(mtlTexture:target,options:nil),
-              let cg=context.createCGImage(ci,from:ci.extent) else {throw LF1Tools.error("Originaleffekt konnte nicht gerendert werden.")}
+              let cg=context.createCGImage(ci,from:ci.extent) else {throw LF1Tools.error(L10n.text("Originaleffekt konnte nicht gerendert werden."))}
         return NSImage(cgImage:cg,size:ci.extent.size)
     }
 }
@@ -198,7 +198,7 @@ private enum EdgeField {
         try values.withUnsafeMutableBytes { bytes in
             guard let c=CGContext(data:bytes.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
                 space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)
-            else {throw LF1Tools.error("Scanmap konnte nicht gelesen werden")}
+            else {throw LF1Tools.error(L10n.text("Scanmap konnte nicht gelesen werden"))}
             c.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
         }
         return values
@@ -207,7 +207,7 @@ private enum EdgeField {
         guard let image=CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,
              space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
              provider:CGDataProvider(data:Data(values) as CFData)!,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
-        else {throw LF1Tools.error("Scanmap konnte nicht aufgebaut werden")}
+        else {throw LF1Tools.error(L10n.text("Scanmap konnte nicht aufgebaut werden"))}
         return image
     }
     static func normalMap(_ image:CGImage) throws -> CGImage {

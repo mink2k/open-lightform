@@ -1,5 +1,7 @@
 # Open Lightform auf GitHub veröffentlichen
 
+**Deutsch** · [English](GITHUB.en.md)
+
 ## Repository einrichten
 
 1. Die ZIP entpacken und den Ordner `open-lightform` öffnen. Die Datei `README.md` und der Ordner `Source` liegen hier direkt nebeneinander.

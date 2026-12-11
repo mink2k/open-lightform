@@ -3,6 +3,7 @@ import argparse
 from contextlib import ExitStack
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,13 +27,19 @@ void main() {
 """
 
 
+def cli_text(de, en):
+    language = (os.getenv("OPEN_LIGHTFORM_LANGUAGE") or os.getenv("LC_ALL")
+                or os.getenv("LC_MESSAGES") or os.getenv("LANG") or "de")
+    return en if language.lower().startswith("en") else de
+
+
 def discover(folder, stack):
     packs, effects, textures = {}, {}, {}
     for version in range(1, 5):
         key = f"Lightform-Built_In-{version}_0_0"
         path = folder / (key + ".zip")
         if not path.is_file():
-            raise ValueError("Im gewählten Ordner fehlt " + path.name)
+            raise ValueError(cli_text("Im gewählten Ordner fehlt ", "Selected folder is missing ") + path.name)
         archive = stack.enter_context(ZipFile(path))
         packs[key] = archive
         for name in archive.namelist():
@@ -53,7 +60,7 @@ def discover(folder, stack):
                 # Some legacy aliases have no source. Keep the directly discovered file.
                 break
             if (key, path) in visited:
-                raise ValueError("Zyklischer Verweis in " + ref)
+                raise ValueError(cli_text("Zyklischer Verweis in ", "Cyclic reference in ") + ref)
             visited.add((key, path))
             link = json.loads(read_asset(packs[key], path + ".reference"))
             key, path = link["assetLibrary"], link["assetPath"]
@@ -61,13 +68,13 @@ def discover(folder, stack):
             effects[ref.split("/")[1]] = packs[key], path[:-10] + ".fs"
     signature = hashlib.sha256("\n".join(sorted(effects)).encode()).hexdigest()
     if signature != "4b734f111811881608345eabe2beb9af2c674adda3fdb328869465960abb4651":
-        raise ValueError("Unbekannter Katalog. Die 77 Effekt-IDs lassen sich nicht sicher zuordnen.")
+        raise ValueError(cli_text("Unbekannter Katalog. Die 77 Effekt-IDs lassen sich nicht sicher zuordnen.", "Unrecognized catalog. Cannot reliably match the 77 effect IDs."))
     return effects, textures
 
 
 def read_asset(archive, path):
     if archive.getinfo(path).file_size > 20 * 1024 * 1024:
-        raise ValueError("Unerwartet große Ressource: " + path)
+        raise ValueError(cli_text("Unerwartet große Ressource: ", "Unexpectedly large asset: ") + path)
     return archive.read(path)
 
 
@@ -111,7 +118,7 @@ def convert(name, index, archive, path):
         program += f"layout(binding={slot}) uniform sampler2D {key};\n"
     program += re.sub(r"void\s+main\s*\(", "void originalMain(", raw) + ENTRY
     if re.search(r"^\s*#\s*include", program, re.M):
-        raise ValueError("Externe Shader-Dateien werden nicht unterstützt.")
+        raise ValueError(cli_text("Externe Shader-Dateien werden nicht unterstützt.", "External shader files are not supported."))
     definition = dict(id=1000 + index, name=name, inputs=inputs, presets=presets,
                       images=[v for _, v in images], credit=meta.get("CREDIT", ""),
                       description=meta.get("DESCRIPTION", ""))
@@ -146,7 +153,7 @@ def install(folder, library):
                 if image.startswith("lightform:"):
                     continue
                 if not re.fullmatch(r"[a-zA-Z0-9_-]+\.(png|jpg)", image):
-                    raise ValueError("Ungültiger Texturpfad: " + image)
+                    raise ValueError(cli_text("Ungültiger Texturpfad: ", "Invalid texture path: ") + image)
                 if not (output / image).exists():
                     (output / image).write_bytes(read_asset(*textures[image]))
             catalog.append(entry)
@@ -157,13 +164,18 @@ def install(folder, library):
         pointer = work / "current.txt"
         pointer.write_text(version)
         pointer.replace(library / "current.txt")
-        print("Import fertig. Open Lightform vollständig beenden und neu starten.")
+        print(cli_text("Import fertig. Open Lightform vollständig beenden und neu starten.",
+                       "Import complete. Quit Open Lightform and reopen it."))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("folder", type=Path)
+    parser = argparse.ArgumentParser(description=cli_text(
+        "Eigene Creator-Effektpakete für Open Lightform importieren.",
+        "Import your own Creator effect packs for Open Lightform."))
+    parser.add_argument("folder", type=Path, help=cli_text(
+        "Ordner mit den vier Built-In-ZIPs.", "Folder containing the four Built-In ZIPs."))
     try:
         install(parser.parse_args().folder, LIBRARY)
     except (OSError, BadZipFile, KeyError, ValueError, subprocess.CalledProcessError) as error:
-        raise SystemExit(f"Import abgebrochen. Bisherige Auswahl bleibt aktiv. Details: {error}")
+        raise SystemExit(cli_text("Import abgebrochen. Bisherige Auswahl bleibt aktiv. Details: ",
+                                  "Import stopped. The previous library is still active. Details: ") + str(error))

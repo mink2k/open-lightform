@@ -1,5 +1,7 @@
 # Herkunft, Copyright und Lizenzstatus
 
+**Deutsch** · [English](NOTICE.en.md)
+
 ## Originaleffekte von Lightform Creator
 
 **Originaleffekte aus Lightform Creator © Lightform, Inc. und jeweilige Rechteinhaber. Alle Rechte vorbehalten.**

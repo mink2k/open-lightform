@@ -2,11 +2,22 @@ name: Mac-App bauen
 on:
   push:
     branches: [main, master]
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'Source/**'
+      - 'Resources/**'
+      - 'OpenLightStudio.xcodeproj/**'
+      - 'Tools/**'
+      - 'Tests/**'
+      - '*.command'
+      - '.github/workflows/mac-app.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -24,6 +35,8 @@ jobs:
         run: |
           cc Tests/ScanGeometryTest.c -lm -o "$RUNNER_TEMP/geometry-test"
           "$RUNNER_TEMP/geometry-test"
+      - name: Check German and English tool messages
+        run: bash Tests/check-cli-language.sh
       - name: App für Apple Silicon und Intel bauen
         run: bash Mac-App-bauen.command
       - name: App prüfen und verpacken
@@ -31,6 +44,7 @@ jobs:
           app="dist/Open Lightform.app"
           lipo "$app/Contents/MacOS/Open Lightform" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
+          bash Tests/check-app-localizations.sh "$app"
           for file in scan.py publisher.py maske.png vorlage.json; do
             test -s "$app/Contents/Resources/LF1Tools/$file"
           done

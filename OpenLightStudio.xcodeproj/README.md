@@ -1,5 +1,7 @@
 # Xcode-Projekt
 
+**Deutsch** · [English](README.en.md)
+
 [Zur Projektübersicht](../README.md)
 
 Öffne im Finder **OpenLightStudio.xcodeproj**. Das interne Target heißt `OpenLightStudio`, die gebaute Anwendung **Open Lightform.app**. Das [Buildskript](../Mac-App-bauen.command) verwendet beide Namen.

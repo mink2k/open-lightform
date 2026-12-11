@@ -1,5 +1,7 @@
 # Tests für Beiträge und Releases
 
+**Deutsch** · [English](README.en.md)
+
 Alle Befehle im Hauptordner des Repositorys ausführen. Sie senden keine Daten an den LF1.
 
 ## Geometrie ohne Gerät

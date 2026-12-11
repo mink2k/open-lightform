@@ -32,25 +32,25 @@ struct SelectionEditor: View {
     var body: some View {
         VStack(alignment: .leading) {
             if disparity != nil {
-                Picker("Auswahlquelle",selection:$referenceChoice) {
-                    Text("Projektorbild").tag(0)
-                    Text("Disparität").tag(1)
-                    Text("Maskendistanz").tag(2)
+                Picker(L10n.text("Auswahlquelle"),selection:$referenceChoice) {
+                    Text(L10n.text("Projektorbild")).tag(0)
+                    Text(L10n.text("Disparität")).tag(1)
+                    Text(L10n.text("Maskendistanz")).tag(2)
                 }.onChange(of:referenceChoice) { _,_ in readReference() }
             }
-            Picker("Werkzeug", selection: $tool) {
-                ForEach(["Zauberstab","Zauberpinsel","Pinsel","Lasso","Polygon","Rechteck","Ellipse"], id: \.self) { Text($0) }
+            Picker(L10n.text("Werkzeug"), selection: $tool) {
+                ForEach(["Zauberstab","Zauberpinsel","Pinsel","Lasso","Polygon","Rechteck","Ellipse"], id: \.self) { Text(L10n.text($0)).tag($0) }
             }.pickerStyle(.segmented).onChange(of: tool) { _, _ in nodes = []; previous = nil }
             HStack {
-                Toggle("Abziehen", isOn: $subtract)
-                Text("Radius"); Slider(value: $radius, in: (1.0/3.0)...60)
-                Text("Farbtoleranz"); Slider(value: $tolerance, in: 0...180)
+                Toggle(L10n.text("Abziehen"), isOn: $subtract)
+                Text(L10n.text("Radius")); Slider(value: $radius, in: (1.0/3.0)...60)
+                Text(L10n.text("Farbtoleranz")); Slider(value: $tolerance, in: 0...180)
             }
             HStack {
-                Label("Zoom",systemImage:"magnifyingglass")
+                Label(L10n.text("Zoom"),systemImage:"magnifyingglass")
                 Slider(value:$zoom,in:1...8,step:0.25).frame(width:180)
                 Text("\(Int(zoom*100)) %").monospacedDigit()
-                Button("Einpassen") { zoom = 1 }
+                Button(L10n.text("Einpassen")) { zoom = 1 }
             }
             ScrollView([.horizontal,.vertical]) {
             ZStack(alignment: .topLeading) {
@@ -96,16 +96,16 @@ struct SelectionEditor: View {
                 .frame(width:640*zoom,height:360*zoom,alignment:.topLeading)
             }.frame(width:640,height:360)
             HStack {
-                Button("Rückgängig") {
+                Button(L10n.text("Rückgängig")) {
                     if tool == "Polygon", !nodes.isEmpty { nodes.removeLast() }
                     else if let last = undo.popLast() { mask = last }
                 }.disabled(nodes.isEmpty && undo.isEmpty)
                 if tool == "Polygon" {
-                    Button("Polygon schließen") { checkpoint(); finishShape() }.disabled(nodes.count < 3)
+                    Button(L10n.text("Polygon schließen")) { checkpoint(); finishShape() }.disabled(nodes.count < 3)
                 }
                 Spacer()
-                Button("Abbrechen") { dismiss() }
-                Button(initialMask == nil ? "Fläche anlegen" : "Maske übernehmen") {
+                Button(L10n.text("Abbrechen")) { dismiss() }
+                Button(initialMask == nil ? L10n.text("Fläche anlegen") : L10n.text("Maske übernehmen")) {
                     guard let cg = raster(),
                           let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return }
                     commit(png); dismiss()

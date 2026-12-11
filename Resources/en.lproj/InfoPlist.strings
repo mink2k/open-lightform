@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Open Lightform captures projected scan patterns to reconstruct the scene from the projector’s viewpoint.";
+"NSLocalNetworkUsageDescription" = "Open Lightform connects to the Lightform LF1 on your local network.";
+"NSMicrophoneUsageDescription" = "The selected microphone level drives the animation of projected surfaces.";

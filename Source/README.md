@@ -1,5 +1,7 @@
 # App und Bildverarbeitung
 
+**Deutsch** · [English](README.en.md)
+
 [Projektübersicht](../README.md) · [Effektkatalog](../docs/EFFEKTE.md)
 
 ## Wo ändere ich was?

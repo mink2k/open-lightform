@@ -1,5 +1,7 @@
 # Open Lightform auf GitHub veröffentlichen
 
+**Deutsch** · [English](docs/GITHUB.en.md)
+
 ## Repository einrichten
 
 1. Die ZIP entpacken und den Ordner `open-lightform` öffnen. Die Datei `README.md` und der Ordner `Source` liegen hier direkt nebeneinander.
@@ -19,8 +21,8 @@ Open Lightform ist ein unabhängiger macOS-Editor für Projection Mapping mit de
 
 ## App für ein Release
 
-Der Upload auf `main` oder `master` löst bei aktivierten GitHub Actions den [Mac-Build](../.github/workflows/README.md) aus. Öffne **Actions → Mac-App bauen**, wähle den erfolgreichen Lauf und lade unter **Artifacts** die Datei **Open-Lightform-Mac.zip** herunter. Bei einem anderen Branch starte den Workflow manuell, sobald er im Standardbranch liegt.
+Der Upload auf `main` oder `master` löst bei aktivierten GitHub Actions den [Mac-Build](.github/workflows/README.md) aus. Öffne **Actions → Mac-App bauen**, wähle den erfolgreichen Lauf und lade unter **Artifacts** die Datei **Open-Lightform-Mac.zip** herunter. Bei einem anderen Branch starte den Workflow manuell, sobald er im Standardbranch liegt.
 
 Teste die App nach dem Entpacken auf einem Mac. Für einen öffentlichen Download mit bestätigter Entwickleridentität sind Developer-ID-Signierung und Apple-Notarisierung gesondert vorzubereiten. Erstelle anschließend unter **Releases → Draft a new release** einen Release mit passendem Tag, hänge das geprüfte App-ZIP an und beschreibe die getesteten Macs, den Signierungsstatus und die externen Gerätewerkzeuge. Nach deiner Freigabe finden Nutzer die App bei den Release-Dateien.
 
-[GitHub-Upload](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository) · [Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) · [Apple Developer ID](https://developer.apple.com/developer-id/) · [Projektübersicht](../README.md)
+[GitHub-Upload](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository) · [Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) · [Apple Developer ID](https://developer.apple.com/developer-id/) · [Projektübersicht](README.md)

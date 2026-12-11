@@ -10,10 +10,10 @@ import Vision
 @MainActor
 final class DeviceModel: ObservableObject {
     @Published var address = ""
-    @Published var status = "Nicht verbunden"
+    @Published var status = L10n.text("Nicht verbunden")
     @Published var firmware = "–"
-    @Published var projectName = "Noch nicht erkannt"
-    @Published var slideName = "Noch nicht erkannt"
+    @Published var projectName = L10n.text("Noch nicht erkannt")
+    @Published var slideName = L10n.text("Noch nicht erkannt")
     @Published var messages: [String] = []
     @Published var running = false
     private var connection: NWConnection?
@@ -22,7 +22,7 @@ final class DeviceModel: ObservableObject {
 
     func testTCP() {
         connection?.cancel()
-        status = "TCP-Verbindung wird geprüft …"
+        status = L10n.text("TCP-Verbindung wird geprüft …")
         let c = NWConnection(host: NWEndpoint.Host(address), port: 50051, using: .tcp)
         connection = c
         c.stateUpdateHandler = { [weak self] state in
@@ -30,10 +30,10 @@ final class DeviceModel: ObservableObject {
                 guard let self else { return }
                 switch state {
                 case .ready:
-                    self.status = "TCP: LF1 erreichbar"
-                    self.messages.insert("TCP-Verbindung zu \(self.address):50051 erfolgreich", at: 0)
-                case .failed(let error): self.status = "TCP-Fehler: \(error)"
-                case .waiting(let error): self.status = "TCP wartet: \(error)"
+                    self.status = L10n.text("TCP: LF1 erreichbar")
+                    self.messages.insert(L10n.format("TCP-Verbindung zu %@:50051 erfolgreich", self.address), at: 0)
+                case .failed(let error): self.status = L10n.format("TCP-Fehler: %@", String(describing: error))
+                case .waiting(let error): self.status = L10n.format("TCP wartet: %@", String(describing: error))
                 default: break
                 }
             }
@@ -44,7 +44,7 @@ final class DeviceModel: ObservableObject {
     func startReadOnly() {
         stopStream()
         guard let helper = Bundle.main.url(forResource: "lf1_reader", withExtension: "py") else {
-            messages.insert("Fehler: lf1_reader.py fehlt im App-Bundle", at: 0)
+            messages.insert(L10n.text("Fehler: lf1_reader.py fehlt im App-Bundle"), at: 0)
             return
         }
         let p = Process()
@@ -55,13 +55,13 @@ final class DeviceModel: ObservableObject {
         p.standardError = pipe
         running = true
         firmware = "–"
-        projectName = "Noch nicht erkannt"
-        slideName = "Noch nicht erkannt"
-        status = "gRPC-Lesestream wird geöffnet …"
+        projectName = L10n.text("Noch nicht erkannt")
+        slideName = L10n.text("Noch nicht erkannt")
+        status = L10n.text("gRPC-Lesestream wird geöffnet …")
         process = p
         do { try p.run() }
         catch {
-            status = "Python konnte nicht gestartet werden"
+            status = L10n.text("Python konnte nicht gestartet werden")
             messages.insert(error.localizedDescription, at: 0)
             running = false
             return
@@ -73,9 +73,10 @@ final class DeviceModel: ObservableObject {
                 guard !Task.isCancelled else { break }
                 guard let self else { break }
                 let text = String(line)
-                self.messages.insert(text, at: 0)
+                let displayLine = L10n.helperDiagnostic(text)
+                self.messages.insert(displayLine, at: 0)
                 if self.messages.count > 300 { self.messages.removeLast() }
-                if text.contains("gRPC verbunden") { self.status = "gRPC: Datenempfang aktiv" }
+                if text.contains("gRPC verbunden") { self.status = L10n.text("gRPC: Datenempfang aktiv") }
                 // Firmware nur aus der ausdrücklich markierten Release-Meldung übernehmen.
                 if text.hasPrefix("Nachricht "), text.contains(" | release | "),
                    let range = text.range(of: #"(?<=\| release \| )\d+\.\d+\.\d+\.\d+"#, options: .regularExpression) {
@@ -90,10 +91,10 @@ final class DeviceModel: ObservableObject {
                         if slideIndex > 1 { self.projectName = parts[slideIndex - 1] }
                     }
                 }
-                if text.hasPrefix("FEHLER:") { self.status = text }
+                if text.hasPrefix("FEHLER:") { self.status = displayLine }
             }
             } catch {
-                self?.messages.insert("Lesefehler: \(error.localizedDescription)", at: 0)
+                self?.messages.insert(L10n.format("Lesefehler: %@", error.localizedDescription), at: 0)
             }
             self?.running = false
         }
@@ -144,7 +145,7 @@ struct MappingSurface: Identifiable, Codable {
     var usesScanImage: Bool?
     var mediaID: UUID?
     static func make(_ index: Int) -> MappingSurface {
-        MappingSurface(name: "Fläche \(index)", corners: [
+        MappingSurface(name: L10n.format("Fläche %@", String(index)), corners: [
             .init(x: 0.2,y: 0.2), .init(x: 0.7,y: 0.2),
             .init(x: 0.7,y: 0.7), .init(x: 0.2,y: 0.7)])
     }
@@ -182,7 +183,7 @@ struct MappingDocument: Codable {
 
 @MainActor
 final class MappingModel: ObservableObject {
-    @Published var scenes = [ShowScene(name:"Szene 1",surfaces:[],seconds:30)]
+    @Published var scenes = [ShowScene(name:L10n.format("Szene %@", "1"),surfaces:[],seconds:30)]
     @Published var activeIndex = 0
     @Published var loopShow = false
 
@@ -207,7 +208,7 @@ final class MappingModel: ObservableObject {
     }
     func addScene(copy:Bool) {
         scenes = sceneSnapshot()
-        let new = ShowScene(name:copy ? scenes[activeIndex].name+" Kopie" : "Szene "+String(scenes.count+1),
+        let new = ShowScene(name:copy ? L10n.format("%@ Kopie", scenes[activeIndex].name) : L10n.format("Szene %@", String(scenes.count+1)),
                             surfaces:copy ? surfaces : [],seconds:movieSeconds)
         scenes.insert(new,at:activeIndex+1)
         activate(activeIndex+1)
@@ -224,11 +225,11 @@ final class MappingModel: ObservableObject {
         scenes.remove(at:activeIndex)
         activate(min(activeIndex,scenes.count-1))
     }
-    @Published var title = "Mein Mapping"
+    @Published var title = L10n.text("Mein Mapping")
     @Published var surfaces: [MappingSurface] = []
     @Published var selectedID: UUID?
     @Published var image: NSImage?
-    @Published var notice = "Lokaler Editor – keine Übertragung zum LF1"
+    @Published var notice = L10n.text("Lokaler Editor – keine Übertragung zum LF1")
     @Published var showGrid = false
     @Published var showWarp = true
     @Published var media: [MediaAsset] = []
@@ -244,7 +245,7 @@ final class MappingModel: ObservableObject {
     private var liveSession: URLSession?
     private var liveControlProcess: Process?
     @Published var experimentalControl = true
-    @Published var uploadStatus = "Noch keine LF1-Übertragung"
+    @Published var uploadStatus = L10n.text("Noch keine LF1-Übertragung")
     @Published var lf1Address = ""
 
     enum CalibrationStyle: String, CaseIterable, Identifiable {
@@ -257,17 +258,17 @@ final class MappingModel: ObservableObject {
 
     func exportCalibrationPNG() {
         guard let png = CalibrationRenderer.render(style: calibrationStyle, size: exportSize) else {
-            notice = "Testbild konnte nicht erzeugt werden"
+            notice = L10n.text("Testbild konnte nicht erzeugt werden")
             return
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Open Lightform-Kalibrierung.png"
+        panel.nameFieldStringValue = L10n.text("Open Lightform-Kalibrierung.png")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try png.write(to: url, options: .atomic)
-            notice = "Kalibrierbild exportiert: \(url.lastPathComponent)"
-        } catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+            notice = L10n.format("Kalibrierbild exportiert: %@", url.lastPathComponent)
+        } catch { notice = L10n.format("Export fehlgeschlagen: %@", error.localizedDescription) }
     }
 
     func nudgeSelectedCorner(_ corner: Int, dx: Double, dy: Double) {
@@ -294,20 +295,20 @@ final class MappingModel: ObservableObject {
     func performDeviceAction(_ action: DeviceAction) {
         guard !deviceUnavailable else { return }
         let host = lf1Address.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard IPv4Address(host) != nil else { notice = "Bitte eine gültige LF1-IPv4-Adresse eingeben."; return }
+        guard IPv4Address(host) != nil else { notice = L10n.text("Bitte eine gültige LF1-IPv4-Adresse eingeben."); return }
         let timeline = sceneSnapshot()
         let seconds = timeline.reduce(0) { $0+$1.seconds*$1.repetitions }
         if action == .publish && !timeline.contains(where: { $0.surfaces.contains(where:{ $0.isVisible && $0.opacity > 0 }) }) {
-            notice = "Zum Veröffentlichen mindestens eine sichtbare Fläche anlegen."
+            notice = L10n.text("Zum Veröffentlichen mindestens eine sichtbare Fläche anlegen.")
             return
         }
         if action != .fetch {
             let alert = NSAlert()
-            alert.messageText = action == .scan ? "Szene mit der LF1-Kamera scannen?" : "Show auf dem LF1 ersetzen und starten?"
-            alert.informativeText = action == .scan ? "Der Projektor zeigt wechselnde Muster. Kamera und Szene bis zum Abschluss stillhalten."
-                : "Die aktuelle Projektion wird für " + String(seconds) + " Sekunden aufgenommen und auf " + host + " veröffentlicht."
-            alert.addButton(withTitle:action == .scan ? "Scannen" : "Veröffentlichen")
-            alert.addButton(withTitle:"Abbrechen")
+            alert.messageText = action == .scan ? L10n.text("Szene mit der LF1-Kamera scannen?") : L10n.text("Show auf dem LF1 ersetzen und starten?")
+            alert.informativeText = action == .scan ? L10n.text("Der Projektor zeigt wechselnde Muster. Kamera und Szene bis zum Abschluss stillhalten.")
+                : L10n.format("Die aktuelle Projektion wird für %@ Sekunden aufgenommen und auf %@ veröffentlicht.", String(seconds), host)
+            alert.addButton(withTitle:action == .scan ? L10n.text("Scannen") : L10n.text("Veröffentlichen"))
+            alert.addButton(withTitle:L10n.text("Abbrechen"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         deviceBusy = true
@@ -331,17 +332,17 @@ final class MappingModel: ObservableObject {
                         },progress:{ elapsed in self.notice = scene.name + " · " + String(elapsed) + " / " + String(scene.seconds) + " s" })
                         repeatCounts.append(scene.repetitions)
                     }
-                    notice = "Szenenfolge wird verpackt …"
+                    notice = L10n.text("Szenenfolge wird verpackt …")
                     try await LF1Tools.run("publisher",["sequence",dir.path,package.path,title,loopShow ? "loop" : "once"] + repeatCounts.map { String($0) })
-                    notice = "Übertrage Show an " + host + " …"
+                    notice = L10n.format("Übertrage Show an %@ …", host)
                     try await LF1Tools.run("publisher",["send",package.path,host])
-                    notice = "LF1 bestätigt den Upload. Play wurde gesendet."
+                    notice = L10n.text("LF1 bestätigt den Upload. Play wurde gesendet.")
                 } else {
-                    notice = action == .scan ? "LF1 scannt und verarbeitet die Szene …" : "Lade letzten LF1-Scan …"
+                    notice = action == .scan ? L10n.text("LF1 scannt und verarbeitet die Szene …") : L10n.text("Lade letzten LF1-Scan …")
                     try await LF1Tools.run("scan",[action == .scan ? "scannen" : "abrufen",host,dir.path])
                     let folders = try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)
                     guard let folder = folders.first(where: { $0.lastPathComponent.hasPrefix("LF1-Scan-") }) else {
-                        throw LF1Tools.error("Kein Scanordner empfangen.")
+                        throw LF1Tools.error(L10n.text("Kein Scanordner empfangen."))
                     }
                     try applyDeviceScan(folder)
                 }
@@ -359,13 +360,13 @@ final class MappingModel: ObservableObject {
 
     private func applyDeviceScan(_ folder: URL) throws {
         let scan = try DeviceScan(folder:folder)
-        guard let projector = scan.image("projector.jpg") else { throw LF1Tools.error("Projektorbild fehlt.") }
+        guard let projector = scan.image("projector.jpg") else { throw LF1Tools.error(L10n.text("Projektorbild fehlt.")) }
         deviceScan = scan
         geometry = nil
         image = projector
         showBackground = true
         calibrationVisible = false
-        notice = "LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen."
+        notice = L10n.text("LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
     }
 
     private var normalImage: NSImage?
@@ -390,9 +391,9 @@ final class MappingModel: ObservableObject {
             do {
                 try await ShowMovie.write(to:url,seconds:seconds,render:{
                     self.compositeImage(size:CGSize(width:1920,height:1080))
-                },progress:{ elapsed in self.notice = "Show-Aufnahme: " + String(elapsed) + " / " + String(seconds) + " s" })
-                notice = "Show als MP4 gespeichert: " + url.lastPathComponent
-            } catch is CancellationError { notice = "Aufnahme abgebrochen" }
+                },progress:{ elapsed in self.notice = L10n.format("Show-Aufnahme: %@ / %@ s", String(elapsed), String(seconds)) })
+                notice = L10n.format("Show als MP4 gespeichert: %@", url.lastPathComponent)
+            } catch is CancellationError { notice = L10n.text("Aufnahme abgebrochen") }
             catch { notice = error.localizedDescription }
         }
     }
@@ -403,9 +404,9 @@ final class MappingModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let rig = try JSONDecoder().decode(RigCalibration.self,from:Data(contentsOf:url))
-            guard rig.valid else { notice = "Ungültige geometrische Kalibrierung"; return }
+            guard rig.valid else { notice = L10n.text("Ungültige geometrische Kalibrierung"); return }
             calibration = rig
-            notice = "Kalibrierung für den nächsten Mac-Kamerascan geladen"
+            notice = L10n.text("Kalibrierung für den nächsten Mac-Kamerascan geladen")
         } catch { notice = error.localizedDescription }
     }
 
@@ -413,10 +414,10 @@ final class MappingModel: ObservableObject {
         guard let geometry else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = normal ? "Normalen.png" : "Tiefe-mm.png"
+        panel.nameFieldStringValue = normal ? L10n.text("Normalen.png") : L10n.text("Tiefe-mm.png")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try (normal ? geometry.normalPNG : geometry.depthPNG).write(to:url,options:.atomic)
-            notice = "Karte gespeichert: " + url.lastPathComponent
+            notice = L10n.format("Karte gespeichert: %@", url.lastPathComponent)
         } catch { notice = error.localizedDescription }
     }
 
@@ -436,7 +437,7 @@ final class MappingModel: ObservableObject {
                 calibrationVisible = false
                 deviceScan = nil
                 geometry = result.1
-            } catch is CancellationError { notice = "Scan abgebrochen" }
+            } catch is CancellationError { notice = L10n.text("Scan abgebrochen") }
             catch { notice = error.localizedDescription }
         }
     }
@@ -500,7 +501,7 @@ final class MappingModel: ObservableObject {
 
     func detectSurfaces() {
         guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        else { notice = "Zuerst ein Referenzbild importieren"; return }
+        else { notice = L10n.text("Zuerst ein Referenzbild importieren"); return }
         let request = VNDetectRectanglesRequest()
         request.maximumObservations = 24
         request.minimumConfidence = 0.65
@@ -508,7 +509,7 @@ final class MappingModel: ObservableObject {
         do {
             try VNImageRequestHandler(cgImage: cg).perform([request])
             let observations = request.results ?? []
-            guard !observations.isEmpty else { notice = "Keine Vierecke im Bild erkannt"; return }
+            guard !observations.isEmpty else { notice = L10n.text("Keine Vierecke im Bild erkannt"); return }
             checkpoint()
             let ratio = CGFloat(cg.width) / CGFloat(cg.height)
             let width = min(1, ratio / (16.0 / 9))
@@ -524,7 +525,7 @@ final class MappingModel: ObservableObject {
             }
             showBackground = false
             selectedID = surfaces.last?.id
-            notice = "\(observations.count) Flächen erkannt. Ecken im Editor prüfen."
+            notice = L10n.format("%@ Flächen erkannt. Ecken im Editor prüfen.", String(observations.count))
         } catch { notice = error.localizedDescription }
     }
     func addMedia() {
@@ -540,7 +541,7 @@ final class MappingModel: ObservableObject {
                 media.append(MediaAsset(name: url.lastPathComponent, kind: .image, imageData: data))
             }
         }
-        notice = "Medien importiert. Videos sind als externe Dateien verknüpft."
+        notice = L10n.text("Medien importiert. Videos sind als externe Dateien verknüpft.")
     }
     func assignMedia(_ source: String) {
         guard let selectedID, let index = surfaces.firstIndex(where: { $0.id == selectedID }) else { return }
@@ -583,13 +584,13 @@ final class MappingModel: ObservableObject {
         checkpoint()
         var duplicate = original
         duplicate.id = UUID()
-        duplicate.name = original.name + " Kopie"
+        duplicate.name = L10n.format("%@ Kopie", original.name)
         duplicate.corners = original.corners.map {
             MappingPoint(x: min(1, $0.x + 0.035), y: min(1, $0.y + 0.035))
         }
         surfaces.append(duplicate)
         self.selectedID = duplicate.id
-        notice = "Fläche dupliziert"
+        notice = L10n.text("Fläche dupliziert")
     }
     func removeSelected() {
         guard let selectedID else { return }
@@ -611,7 +612,7 @@ final class MappingModel: ObservableObject {
             showBackground = true
             calibrationVisible = false
             geometry = nil
-            notice = "Bild geladen: \(url.lastPathComponent)"
+            notice = L10n.format("Bild geladen: %@", url.lastPathComponent)
         }
     }
     func imageData() -> Data? {
@@ -622,13 +623,13 @@ final class MappingModel: ObservableObject {
     func saveProject() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Open Lightform-Mapping.json"
+        panel.nameFieldStringValue = L10n.text("Open Lightform-Mapping.json")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let data = try JSONEncoder().encode(MappingDocument(scenes:sceneSnapshot(),activeScene:scenes[activeIndex].id,loopShow:loopShow,title: title, surfaces: surfaces, deviceScan: deviceScan, geometry: geometry, imagePNG: imageData(), media: media))
             try data.write(to: url, options: .atomic)
-            notice = "Projekt mit Flächen und Bild gespeichert: \(url.lastPathComponent)"
-        } catch { notice = "Speichern fehlgeschlagen: \(error.localizedDescription)" }
+            notice = L10n.format("Projekt mit Flächen und Bild gespeichert: %@", url.lastPathComponent)
+        } catch { notice = L10n.format("Speichern fehlgeschlagen: %@", error.localizedDescription) }
     }
     func loadProject() {
         let panel = NSOpenPanel()
@@ -647,7 +648,7 @@ final class MappingModel: ObservableObject {
                 scene.surfaces = scene.surfaces.filter { $0.corners.count == 4 }
                 return scene
             }
-            if scenes.isEmpty { scenes = [ShowScene(name:"Szene 1",surfaces:project.surfaces.filter { $0.corners.count == 4 },seconds:30)] }
+            if scenes.isEmpty { scenes = [ShowScene(name:L10n.format("Szene %@", "1"),surfaces:project.surfaces.filter { $0.corners.count == 4 },seconds:30)] }
             activate(scenes.firstIndex(where: { $0.id == project.activeScene }) ?? 0)
             loopShow = project.loopShow ?? false
             deviceScan = project.deviceScan
@@ -658,8 +659,8 @@ final class MappingModel: ObservableObject {
             media = project.media ?? []
             selectedID = nil
             undoStack = []
-            notice = "Projekt geladen: \(url.lastPathComponent)"
-        } catch { notice = "Öffnen fehlgeschlagen: \(error.localizedDescription)" }
+            notice = L10n.format("Projekt geladen: %@", url.lastPathComponent)
+        } catch { notice = L10n.format("Öffnen fehlgeschlagen: %@", error.localizedDescription) }
     }
     // Separates lokales Ausgabefenster. Keine Kommunikation mit dem LF1.
     private var projectionWindow: NSWindow?
@@ -685,23 +686,23 @@ final class MappingModel: ObservableObject {
                   return String(value) == part
               }),
               let url = URL(string: "http://\(lf1Address):7344/livelight/frame") else {
-            uploadStatus = "Ungültige IPv4-Adresse"
+            uploadStatus = L10n.text("Ungültige IPv4-Adresse")
             return
         }
         guard let image = compositeImageAtFullHD(),
               let jpeg = LF1JPEGEncoder.encode(image: image, width: 1920, height: 1080) else {
-            uploadStatus = "Kein Mapping-Bild vorhanden oder JPEG konnte nicht erzeugt werden"
+            uploadStatus = L10n.text("Kein Mapping-Bild vorhanden oder JPEG konnte nicht erzeugt werden")
             return
         }
         let confirmation = NSAlert()
-        confirmation.messageText = "Bild an LF1 senden?"
-        confirmation.informativeText = "Ein einzelnes JPEG (1920 × 1080, \(jpeg.count) Bytes) wird an \(lf1Address):7344 gesendet. Dies kann die aktuelle Projektion verändern."
+        confirmation.messageText = L10n.text("Bild an LF1 senden?")
+        confirmation.informativeText = L10n.format("Ein einzelnes JPEG (1920 × 1080, %@ Bytes) wird an %@:7344 gesendet. Dies kann die aktuelle Projektion verändern.", String(jpeg.count), lf1Address)
         confirmation.alertStyle = .warning
-        confirmation.addButton(withTitle: "Jetzt projizieren")
-        confirmation.addButton(withTitle: "Abbrechen")
+        confirmation.addButton(withTitle: L10n.text("Jetzt projizieren"))
+        confirmation.addButton(withTitle: L10n.text("Abbrechen"))
         guard confirmation.runModal() == .alertFirstButtonReturn else { return }
         isUploading = true
-        uploadStatus = "Übertrage JPEG an LF1 …"
+        uploadStatus = L10n.text("Übertrage JPEG an LF1 …")
         Task { @MainActor in
             defer { isUploading = false }
             var request = URLRequest(url: url)
@@ -713,18 +714,18 @@ final class MappingModel: ObservableObject {
             do {
                 let (data, response) = try await URLSession.shared.upload(for: request, from: jpeg)
                 guard let http = response as? HTTPURLResponse else {
-                    uploadStatus = "Keine gültige HTTP-Antwort"
+                    uploadStatus = L10n.text("Keine gültige HTTP-Antwort")
                     return
                 }
                 let responseText = String(data: data, encoding: .utf8) ?? ""
                 if (200..<300).contains(http.statusCode) {
-                    uploadStatus = "LF1 hat das Bild angenommen (HTTP \(http.statusCode))"
+                    uploadStatus = L10n.format("LF1 hat das Bild angenommen (HTTP %@)", String(http.statusCode))
                     if !responseText.isEmpty { uploadStatus += ": " + String(responseText.prefix(120)) }
                 } else {
-                    uploadStatus = "LF1 meldet HTTP \(http.statusCode): " + String(responseText.prefix(160))
+                    uploadStatus = L10n.format("LF1 meldet HTTP %@: %@", String(http.statusCode), String(responseText.prefix(160)))
                 }
             } catch {
-                uploadStatus = "Übertragung fehlgeschlagen: " + error.localizedDescription
+                uploadStatus = L10n.format("Übertragung fehlgeschlagen: %@", error.localizedDescription)
             }
         }
     }
@@ -732,7 +733,7 @@ final class MappingModel: ObservableObject {
     private func startExperimentalLF1Control() {
         guard experimentalControl else { return }
         guard let helper = Bundle.main.url(forResource: "lf1_live_control", withExtension: "py") else {
-            uploadStatus = "LF1-Steuerung fehlt im App-Bundle"
+            uploadStatus = L10n.text("LF1-Steuerung fehlt im App-Bundle")
             return
         }
         let process = Process()
@@ -745,7 +746,7 @@ final class MappingModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 if self.isLiveStreaming {
-                    self.uploadStatus = "Experimentelle gRPC-Steuerung beendet – Livebild läuft ggf. ohne Aktivierung"
+                    self.uploadStatus = L10n.text("Experimentelle gRPC-Steuerung beendet – Livebild läuft ggf. ohne Aktivierung")
                 }
             }
         }
@@ -753,7 +754,7 @@ final class MappingModel: ObservableObject {
             try process.run()
             liveControlProcess = process
         } catch {
-            uploadStatus = "LF1-gRPC-Steuerung: " + error.localizedDescription
+            uploadStatus = L10n.format("LF1-gRPC-Steuerung: %@", error.localizedDescription)
         }
     }
 
@@ -774,16 +775,16 @@ final class MappingModel: ObservableObject {
               }),
               let url = URL(string: "http://\(lf1Address):7344/livelight/frame")
         else {
-            uploadStatus = "Live-Start fehlgeschlagen: IP oder Mapping-Bild ungültig"
+            uploadStatus = L10n.text("Live-Start fehlgeschlagen: IP oder Mapping-Bild ungültig")
             return
         }
 
         let confirmation = NSAlert()
-        confirmation.messageText = "LF1-Livebild starten?"
-        confirmation.informativeText = "Bis zu 8 JPEG-Bilder/Sekunde. Optional bleibt eine experimentelle gRPC-Sitzung offen. Die fehleranfälligen 150-ms-Testbefehle aus Version 1.2 wurden entfernt; die Live-Aktivierung ist weiterhin nicht verifiziert. Creator vorher vollständig beenden."
+        confirmation.messageText = L10n.text("LF1-Livebild starten?")
+        confirmation.informativeText = L10n.text("Bis zu 8 JPEG-Bilder/Sekunde. Optional bleibt eine experimentelle gRPC-Sitzung offen. Die fehleranfälligen 150-ms-Testbefehle aus Version 1.2 wurden entfernt; die Live-Aktivierung ist weiterhin nicht verifiziert. Creator vorher vollständig beenden.")
         confirmation.alertStyle = .warning
-        confirmation.addButton(withTitle: "Live starten")
-        confirmation.addButton(withTitle: "Abbrechen")
+        confirmation.addButton(withTitle: L10n.text("Live starten"))
+        confirmation.addButton(withTitle: L10n.text("Abbrechen"))
         guard confirmation.runModal() == .alertFirstButtonReturn else { return }
 
         let config = URLSessionConfiguration.ephemeral
@@ -794,7 +795,7 @@ final class MappingModel: ObservableObject {
         liveFrameCount = 0
         startExperimentalLF1Control()
         isLiveStreaming = true
-        uploadStatus = "Livebild läuft – Mapping wird laufend gerendert …"
+        uploadStatus = L10n.text("Livebild läuft – Mapping wird laufend gerendert …")
         liveTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -809,7 +810,7 @@ final class MappingModel: ObservableObject {
                 let size = CGSize(width: 1920, height: 1080)
                 let frame = self.compositeImageAtFullHD() ?? NSImage(size: size)
                 guard let jpeg = LF1JPEGEncoder.encode(image: frame, width: 1920, height: 1080) else {
-                    self.uploadStatus = "Live gestoppt: JPEG konnte nicht erzeugt werden"
+                    self.uploadStatus = L10n.text("Live gestoppt: JPEG konnte nicht erzeugt werden")
                     break
                 }
                 var request = URLRequest(url: url)
@@ -823,15 +824,15 @@ final class MappingModel: ObservableObject {
                     guard !Task.isCancelled else { break }
                     guard let http = response as? HTTPURLResponse,
                           (200..<300).contains(http.statusCode) else {
-                        self.uploadStatus = "Live gestoppt: LF1 antwortet nicht mit HTTP 2xx"
+                        self.uploadStatus = L10n.text("Live gestoppt: LF1 antwortet nicht mit HTTP 2xx")
                         break
                     }
                     self.liveFrameCount += 1
                     if self.liveFrameCount % 8 == 0 || self.liveFrameCount == 1 {
-                        self.uploadStatus = "Livebild: \(self.liveFrameCount) Bilder bestätigt (HTTP \(http.statusCode))"
+                        self.uploadStatus = L10n.format("Livebild: %@ Bilder bestätigt (HTTP %@)", String(self.liveFrameCount), String(http.statusCode))
                     }
                 } catch {
-                    if !Task.isCancelled { self.uploadStatus = "Live gestoppt: \(error.localizedDescription)" }
+                    if !Task.isCancelled { self.uploadStatus = L10n.format("Live gestoppt: %@", error.localizedDescription) }
                     break
                 }
                 let elapsed = started.duration(to: .now)
@@ -849,7 +850,7 @@ final class MappingModel: ObservableObject {
         liveSession?.invalidateAndCancel()
         stopExperimentalLF1Control()
         isLiveStreaming = false
-        uploadStatus = "Livebild gestoppt (\(liveFrameCount) Bilder übertragen)"
+        uploadStatus = L10n.format("Livebild gestoppt (%@ Bilder übertragen)", String(liveFrameCount))
     }
 
     private func compositeImageAtFullHD() -> NSImage? {
@@ -866,13 +867,13 @@ final class MappingModel: ObservableObject {
                 contentRect: NSRect(x: 120, y: 120, width: 960, height: 540),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable],
                 backing: .buffered, defer: false)
-            window.title = "Open Lightform – Projektionsvorschau (lokal)"
+            window.title = L10n.text("Open Lightform – Projektionsvorschau (lokal)")
             window.contentView = NSHostingView(rootView: content)
             window.isReleasedWhenClosed = false
             window.makeKeyAndOrderFront(nil)
             projectionWindow = window
         }
-        notice = "Projektionsvorschau aktualisiert. Fenster auf zweiten Bildschirm ziehen; keine LF1-Übertragung."
+        notice = L10n.text("Projektionsvorschau aktualisiert. Fenster auf zweiten Bildschirm ziehen; keine LF1-Übertragung.")
     }
 
     // Zusammengesetzte Projektionsausgabe: sichtbare Bildflächen in Ebenenreihenfolge.
@@ -885,21 +886,21 @@ final class MappingModel: ObservableObject {
             return (image, surface)
         }
         guard !layers.isEmpty else {
-            notice = "Keine sichtbaren Bildflächen für den Gesamtexport vorhanden"
+            notice = L10n.text("Keine sichtbaren Bildflächen für den Gesamtexport vorhanden")
             return
         }
         guard let png = PerspectiveRenderer.renderComposite(layers: layers, size: size) else {
-            notice = "Gesamtexport konnte nicht gerendert werden"
+            notice = L10n.text("Gesamtexport konnte nicht gerendert werden")
             return
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Open Lightform-Gesamtprojektion.png"
+        panel.nameFieldStringValue = L10n.text("Open Lightform-Gesamtprojektion.png")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try png.write(to: url, options: .atomic)
-            notice = "Gesamte Projektion exportiert: \(url.lastPathComponent)"
-        } catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+            notice = L10n.format("Gesamte Projektion exportiert: %@", url.lastPathComponent)
+        } catch { notice = L10n.format("Export fehlgeschlagen: %@", error.localizedDescription) }
     }
     // Export rendert eine einzelne ausgewählte Fläche auf transparenter Leinwand.
     func exportPNG() {
@@ -907,15 +908,15 @@ final class MappingModel: ObservableObject {
               let surface = surfaces.first(where: {$0.id == id}),
               let image = imageFor(surface),
               let png = PerspectiveRenderer.render(image: image, surface: surface, size: exportSize) else {
-            notice = "Für den PNG-Export ein Bild laden und eine Fläche auswählen"
+            notice = L10n.text("Für den PNG-Export ein Bild laden und eine Fläche auswählen")
             return
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Open Lightform-Mapping.png"
+        panel.nameFieldStringValue = L10n.text("Open Lightform-Mapping.png")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try png.write(to: url, options: .atomic); notice = "PNG exportiert: \(url.lastPathComponent)" }
-        catch { notice = "Export fehlgeschlagen: \(error.localizedDescription)" }
+        do { try png.write(to: url, options: .atomic); notice = L10n.format("PNG exportiert: %@", url.lastPathComponent) }
+        catch { notice = L10n.format("Export fehlgeschlagen: %@", error.localizedDescription) }
     }
 }
 
@@ -1144,10 +1145,10 @@ struct MappingEditorView: View {
         .sheet(isPresented: $devicePanel) {
             VStack {
                 TabView {
-                    DeviceStatusView(device: device).tabItem { Text("LF1-Gerät") }
-                    LF1ProtocolAnalysisView().tabItem { Text("Protokollanalyse") }
+                    DeviceStatusView(device: device).tabItem { Text(L10n.text("LF1-Gerät")) }
+                    LF1ProtocolAnalysisView().tabItem { Text(L10n.text("Protokollanalyse")) }
                 }
-                Button("Schließen") { devicePanel = false }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("Schließen")) { devicePanel = false }.keyboardShortcut(.cancelAction)
             }.padding().frame(width: 800, height: 560).onDisappear { device.shutdown() }
         }
     }
@@ -1155,35 +1156,35 @@ struct MappingEditorView: View {
     private var toolBar: some View {
         HStack(spacing: 12) {
             Menu {
-                Button("Projekt öffnen …") { mapping.loadProject() }
-                Button("Projekt speichern …") { mapping.saveProject() }
+                Button(L10n.text("Projekt öffnen …")) { mapping.loadProject() }
+                Button(L10n.text("Projekt speichern …")) { mapping.saveProject() }
                 Divider()
-                Button("Fläche als PNG …") { mapping.exportPNG() }
-                Button("Gesamt-PNG …") { mapping.exportCompositePNG() }
-            } label: { Label("Datei", systemImage: "folder") }.fixedSize()
+                Button(L10n.text("Fläche als PNG …")) { mapping.exportPNG() }
+                Button(L10n.text("Gesamt-PNG …")) { mapping.exportCompositePNG() }
+            } label: { Label(L10n.text("Datei"), systemImage: "folder") }.fixedSize()
             Divider().frame(height: 20)
-            Button { selecting = true } label: { Label("Auswahl", systemImage: "wand.and.stars") }
-            Button { mapping.addSurface() } label: { Label("Fläche", systemImage: "plus.rectangle") }
-            Menu("Medien") {
-                Button("Hintergrund importieren …") { mapping.importImage() }
-                Button("Bilder und Videos importieren …") { mapping.addMedia() }
+            Button { selecting = true } label: { Label(L10n.text("Auswahl"), systemImage: "wand.and.stars") }
+            Button { mapping.addSurface() } label: { Label(L10n.text("Fläche"), systemImage: "plus.rectangle") }
+            Menu(L10n.text("Medien")) {
+                Button(L10n.text("Hintergrund importieren …")) { mapping.importImage() }
+                Button(L10n.text("Bilder und Videos importieren …")) { mapping.addMedia() }
             }.fixedSize()
-            Menu("Ausgabe") {
-                Button("Einzelbild an LF1 senden") { mapping.uploadToLF1() }
+            Menu(L10n.text("Ausgabe")) {
+                Button(L10n.text("Einzelbild an LF1 senden")) { mapping.uploadToLF1() }
                     .disabled(mapping.isUploading || mapping.isLiveStreaming)
-                Toggle("gRPC-Sitzung", isOn: $mapping.experimentalControl)
-                Button(mapping.isLiveStreaming ? "Live stoppen" : "Live starten (8 fps)") {
+                Toggle(L10n.text("gRPC-Sitzung"), isOn: $mapping.experimentalControl)
+                Button(mapping.isLiveStreaming ? L10n.text("Live stoppen") : L10n.text("Live starten (8 fps)")) {
                     if mapping.isLiveStreaming { mapping.stopLiveStreaming() } else { mapping.startLiveStreaming() }
                 }.disabled(mapping.isUploading)
             }.fixedSize()
             Spacer()
-            Button { mapping.showProjectionWindow() } label: { Label("Vorschau", systemImage: "display") }
+            Button { mapping.showProjectionWindow() } label: { Label(L10n.text("Vorschau"), systemImage: "display") }
             Button { mapping.performDeviceAction(.publish) } label: {
-                Label("Show veröffentlichen", systemImage: "square.and.arrow.up")
+                Label(L10n.text("Show veröffentlichen"), systemImage: "square.and.arrow.up")
             }.buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
                 .disabled(mapping.deviceUnavailable)
             Button { devicePanel = true } label: { Image(systemName: "slider.horizontal.3") }
-                .help("Gerätesteuerung und Diagnose").accessibilityLabel("Gerätesteuerung und Diagnose")
+                .help(Text(L10n.text("Gerätesteuerung und Diagnose"))).accessibilityLabel(Text(L10n.text("Gerätesteuerung und Diagnose")))
         }.padding(.horizontal, 12).frame(height: 48)
     }
 
@@ -1196,16 +1197,16 @@ struct MappingEditorView: View {
             }
         }
         if let id = surface.mediaID { return mapping.media.first(where: { $0.id == id })?.name }
-        return surface.usesScanImage == true ? "Scanbild" : nil
+        return surface.usesScanImage == true ? L10n.text("Scanbild") : nil
     }
 
     private var layers: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("EBENEN").font(.caption.bold()).tracking(1.4)
+                Text(L10n.text("EBENEN")).font(.caption.bold()).tracking(1.4)
                 Spacer()
                 Button { mapping.addSurface() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.plain).help("Fläche hinzufügen").accessibilityLabel("Fläche hinzufügen")
+                    .buttonStyle(.plain).help(Text(L10n.text("Fläche hinzufügen"))).accessibilityLabel(Text(L10n.text("Fläche hinzufügen")))
             }.padding(12)
             Divider()
             List(selection: $mapping.selectedID) {
@@ -1233,7 +1234,7 @@ struct MappingEditorView: View {
                     Image(nsImage: image).resizable().scaledToFit()
                         .frame(width: w, height: h).opacity(mapping.surfaces.contains(where: { $0.isVisible }) ? 0.45 : 1.0)
                 } else if mapping.image == nil && mapping.surfaces.isEmpty {
-                    Text("Bild importieren und Fläche hinzufügen")
+                    Text(L10n.text("Bild importieren und Fläche hinzufügen"))
                         .foregroundStyle(.gray)
                 }
                 if mapping.showGrid {
@@ -1311,19 +1312,19 @@ struct MappingEditorView: View {
 
     @ViewBuilder private var projectControls: some View {
         Text("LIGHTFORM LF1").font(.caption.bold()).tracking(1.4)
-        TextField("LF1-Adresse", text: $mapping.lf1Address)
+        TextField(L10n.text("LF1-Adresse"), text: $mapping.lf1Address)
         Button { mapping.performDeviceAction(.scan) } label: {
-            Label("Neuer Scan", systemImage: "viewfinder").frame(maxWidth: .infinity)
+            Label(L10n.text("Neuer Scan"), systemImage: "viewfinder").frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
-        Menu("Weitere Scans") {
-            Button("Letzten Scan vom LF1 holen") { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
-            Button("LF1-Scanordner öffnen …") { mapping.importDeviceScan() }.disabled(mapping.scanning)
-            Button(mapping.scanning ? "Mac-Scan abbrechen" : "Mit Mac-Kamera scannen") { mapping.toggleScan() }
+        Menu(L10n.text("Weitere Scans")) {
+            Button(L10n.text("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
+            Button(L10n.text("LF1-Scanordner öffnen …")) { mapping.importDeviceScan() }.disabled(mapping.scanning)
+            Button(mapping.scanning ? L10n.text("Mac-Scan abbrechen") : L10n.text("Mit Mac-Kamera scannen")) { mapping.toggleScan() }
         }
         Divider()
-        Text("PROJEKT").font(.caption.bold()).tracking(1.4)
-        TextField("Projektname", text: $mapping.title)
-        Picker("Ausgabe", selection: Binding<Int>(
+        Text(L10n.text("PROJEKT")).font(.caption.bold()).tracking(1.4)
+        TextField(L10n.text("Projektname"), text: $mapping.title)
+        Picker(L10n.text("Ausgabe"), selection: Binding<Int>(
             get: { Int(mapping.exportSize.width) },
             set: { mapping.exportSize = $0 == 1920 ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720) }
         )) {
@@ -1335,14 +1336,14 @@ struct MappingEditorView: View {
     }
 
     @ViewBuilder private var canvasControls: some View {
-        Text("ARBEITSFLÄCHE").font(.caption.bold()).tracking(1.4)
-        Button("Flächen erkennen") { mapping.detectSurfaces() }.disabled(mapping.image == nil)
-        Toggle("Perspektivische Vorschau", isOn: $mapping.showWarp)
+        Text(L10n.text("ARBEITSFLÄCHE")).font(.caption.bold()).tracking(1.4)
+        Button(L10n.text("Flächen erkennen")) { mapping.detectSurfaces() }.disabled(mapping.image == nil)
+        Toggle(L10n.text("Perspektivische Vorschau"), isOn: $mapping.showWarp)
         if mapping.selectedID != nil {
-            DisclosureGroup("Eckpunkte feinjustieren") {
+            DisclosureGroup(L10n.text("Eckpunkte feinjustieren")) {
             ForEach(0..<4, id: \.self) { corner in
                 HStack(spacing: 4) {
-                    Text(["OL", "OR", "UR", "UL"][corner]).frame(width: 24)
+                    Text([L10n.text("OL"), L10n.text("OR"), L10n.text("UR"), L10n.text("UL")][corner]).frame(width: 24)
                     Button("←") { mapping.nudgeSelectedCorner(corner, dx: -0.001, dy: 0) }
                     Button("→") { mapping.nudgeSelectedCorner(corner, dx: 0.001, dy: 0) }
                     Button("↑") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: -0.001) }
@@ -1351,23 +1352,23 @@ struct MappingEditorView: View {
             }
         }
         }
-        Toggle("Scan als Zeichenhilfe einblenden", isOn: $mapping.showBackground)
-        Toggle("Raster anzeigen", isOn: $mapping.showGrid)
+        Toggle(L10n.text("Scan als Zeichenhilfe einblenden"), isOn: $mapping.showBackground)
+        Toggle(L10n.text("Raster anzeigen"), isOn: $mapping.showGrid)
     }
 
     @ViewBuilder private var surfaceControls: some View {
         if let id = mapping.selectedID,
            let index = mapping.surfaces.firstIndex(where: {$0.id == id}) {
             Divider()
-            Text("FLÄCHE").font(.caption.bold()).tracking(1.4)
-            TextField("Name", text: $mapping.surfaces[index].name)
-            Toggle("Fläche sichtbar", isOn: $mapping.surfaces[index].isVisible)
+            Text(L10n.text("FLÄCHE")).font(.caption.bold()).tracking(1.4)
+            TextField(L10n.text("Name"), text: $mapping.surfaces[index].name)
+            Toggle(L10n.text("Fläche sichtbar"), isOn: $mapping.surfaces[index].isVisible)
             HStack {
-                Text("Deckkraft")
+                Text(L10n.text("Deckkraft"))
                 Slider(value: $mapping.surfaces[index].opacity, in: 0...1)
             }
             if mapping.surfaces[index].maskPNG != nil {
-                Button("Maske bearbeiten") { editingMask = true }
+                Button(L10n.text("Maske bearbeiten")) { editingMask = true }
                     .sheet(isPresented: $editingMask) {
                         SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: mapping.surfaces[index].maskPNG) { png in
                             mapping.checkpoint()
@@ -1375,11 +1376,11 @@ struct MappingEditorView: View {
                         }
                     }
             }
-            Picker("Mischmodus", selection: Binding(get: { mapping.surfaces[index].blend ?? "Normal" },
+            Picker(L10n.text("Mischmodus"), selection: Binding(get: { mapping.surfaces[index].blend ?? "Normal" },
                 set: { mapping.checkpoint(); mapping.surfaces[index].blend = $0 })) {
-                ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text($0) }
+                ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text(L10n.text($0)).tag($0) }
             }
-            Picker("Effekt", selection: Binding<Int>(
+            Picker(L10n.text("Effekt"), selection: Binding<Int>(
                 get: { mapping.surfaces[index].effect ?? -1 },
                 set: { value in
                     mapping.checkpoint()
@@ -1387,11 +1388,11 @@ struct MappingEditorView: View {
                     mapping.surfaces[index].effect = value < 0 ? nil : value
                 }
             )) {
-                Text("Medienquelle").tag(-1)
+                Text(L10n.text("Medienquelle")).tag(-1)
                 Section("Lightform Creator") {
                     ForEach(OriginalDefinition.all) { def in Text(def.title).tag(def.id) }
                 }
-                Section("Generatoren") {
+                Section(L10n.text("Generatoren")) {
                     ForEach(Array(0...9) + Array(16...27), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
                 }
                 ForEach(0..<20,id: \.self) { motif in
@@ -1401,58 +1402,58 @@ struct MappingEditorView: View {
                         }
                     }
                 }
-                Section("Referenzbild") {
+                Section(L10n.text("Referenzbild")) {
                     ForEach(Array(10...12) + Array(28...31), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
                 }
-                Section("Scankarten") {
+                Section(L10n.text("Scankarten")) {
                     ForEach(Array(13...15) + Array(32...35), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
                 }
             }
             if mapping.surfaces[index].effect != nil {
-                Text("Audio-Stärke").font(.caption)
+                Text(L10n.text("Audio-Stärke")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].audioStrength ?? 0 },
                     set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1)
-                Text("Geschwindigkeit").font(.caption)
+                Text(L10n.text("Geschwindigkeit")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].speed ?? 1 },
                     set: { mapping.surfaces[index].speed = $0 }), in: 0...4)
                 if let def = OriginalDefinition.all.first(where: { $0.id == mapping.surfaces[index].effect }) {
                     OriginalControls(definition:def,settings:$mapping.surfaces[index].originalSettings)
                 } else {
-                Text("Mustergröße / Frequenz").font(.caption)
+                Text(L10n.text("Mustergröße / Frequenz")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].scale ?? 1 },
                     set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4)
                 }
             }
-            Text("Bildquelle").font(.caption.bold())
-            Picker("Bildquelle", selection: Binding<String>(
+            Text(L10n.text("Bildquelle")).font(.caption.bold())
+            Picker(L10n.text("Bildquelle"), selection: Binding<String>(
                 get: { mapping.surfaces[index].mediaID?.uuidString ?? (mapping.surfaces[index].usesScanImage == true ? "scan" : "none") },
                 set: { mapping.assignMedia($0) }
             )) {
-                Text("Keine Quelle").tag("none")
-                Text("Scanbild projizieren").tag("scan")
+                Text(L10n.text("Keine Quelle")).tag("none")
+                Text(L10n.text("Scanbild projizieren")).tag("scan")
                 ForEach(mapping.media) { asset in
                     Text(asset.name).tag(asset.id.uuidString)
                 }
             }
             .labelsHidden()
             if mapping.media.contains(where: { $0.kind == .video }) {
-                Text("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife.")
+                Text(L10n.text("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife."))
                     .font(.caption2).foregroundStyle(.secondary)
             }
             HStack {
-                Button("Nach vorn") { mapping.moveSelected(1) }
-                Button("Nach hinten") { mapping.moveSelected(-1) }
+                Button(L10n.text("Nach vorn")) { mapping.moveSelected(1) }
+                Button(L10n.text("Nach hinten")) { mapping.moveSelected(-1) }
             }
-            Button("Fläche duplizieren") { mapping.duplicateSelected() }
-            Text("Vier gelbe Eckpunkte mit der Maus ziehen.")
+            Button(L10n.text("Fläche duplizieren")) { mapping.duplicateSelected() }
+            Text(L10n.text("Vier gelbe Eckpunkte mit der Maus ziehen."))
                 .font(.caption).foregroundStyle(.secondary)
-            Button("Fläche zurücksetzen") { mapping.resetSelected() }
-            Button("Rückgängig") { mapping.undo() }
-            Button("Fläche löschen", role: .destructive) { mapping.removeSelected() }
+            Button(L10n.text("Fläche zurücksetzen")) { mapping.resetSelected() }
+            Button(L10n.text("Rückgängig")) { mapping.undo() }
+            Button(L10n.text("Fläche löschen"), role: .destructive) { mapping.removeSelected() }
         } else {
-            Text("Fläche auswählen, um die Ecken zu bearbeiten.")
+            Text(L10n.text("Fläche auswählen, um die Ecken zu bearbeiten."))
                 .font(.caption).foregroundStyle(.secondary)
-            Button("Rückgängig") { mapping.undo() }
+            Button(L10n.text("Rückgängig")) { mapping.undo() }
         }
     }
 }
@@ -1462,28 +1463,28 @@ struct DeviceStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Lightform LF1 · Diagnose").font(.title2.bold())
+                Text(L10n.text("Lightform LF1 · Diagnose")).font(.title2.bold())
                 Spacer()
-                Text("Nur lesend").foregroundStyle(.secondary)
+                Text(L10n.text("Nur lesend")).foregroundStyle(.secondary)
             }
             HStack {
-                Text("LF1-IP")
-                TextField("IP-Adresse", text: $device.address).frame(width: 190)
+                Text(L10n.text("LF1-IP"))
+                TextField(L10n.text("IP-Adresse"), text: $device.address).frame(width: 190)
                 Text("Port 50051").foregroundStyle(.secondary)
                 Spacer()
-                Button("TCP testen") { device.testTCP() }
-                Button("Gerätedaten lesen") { device.startReadOnly() }.disabled(device.running).buttonStyle(.borderedProminent)
-                Button("Stoppen") { device.stopStream() }.disabled(!device.running)
+                Button(L10n.text("TCP testen")) { device.testTCP() }
+                Button(L10n.text("Gerätedaten lesen")) { device.startReadOnly() }.disabled(device.running).buttonStyle(.borderedProminent)
+                Button(L10n.text("Stoppen")) { device.stopStream() }.disabled(!device.running)
             }
-            GroupBox("Gerät") {
+            GroupBox(L10n.text("Gerät")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("Verbindung", value: device.status)
+                    LabeledContent(L10n.text("Verbindung"), value: device.status)
                     LabeledContent("Firmware", value: device.firmware)
-                    LabeledContent("Projekt (erkannt)", value: device.projectName)
-                    LabeledContent("Folie (erkannt)", value: device.slideName)
+                    LabeledContent(L10n.text("Projekt (erkannt)"), value: device.projectName)
+                    LabeledContent(L10n.text("Folie (erkannt)"), value: device.slideName)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
             }
-            Text("Empfangene Meldungen").font(.headline)
+            Text(L10n.text("Empfangene Meldungen")).font(.headline)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(device.messages.enumerated()), id: \.offset) { _, message in
@@ -1500,27 +1501,27 @@ struct DeviceStatusView: View {
 // Offline-Analyse gespeicherter LF1-Netzwerkmitschnitte.
 // Führt ausschließlich einen lokalen Python-Prozess aus. Keine Netzwerkbefehle.
 struct LF1ProtocolAnalysisView: View {
-    @State private var report = "Noch keine PCAP-Datei geöffnet."
+    @State private var report = L10n.text("Noch keine PCAP-Datei geöffnet.")
     @State private var fileName = "–"
     @State private var busy = false
 
     private let findings = [
-        "Bestätigt: LF1 nutzt HTTP/2 und gRPC über TCP-Port 50051.",
-        "Bestätigt: gRPC-Pfad /metarpc.MetaRPC/Talk.",
-        "In den Aufzeichnungen sichtbar: PROJECT_PLAY, PROJECT_PAUSE, PROJECT_STOP, PROJECT_NEXT_SLIDE, PROJECT_PREV_SLIDE und PROJECT_SET_SLIDE.",
-        "Bestätigt durch Creator-Mitschnitt: POST http://LF1:7344/livelight/frame mit image/jpeg und HTTP 200. Dies ist eine Livebild-Schnittstelle, kein bestätigter Projektdatei-Upload.",
-        "Kurze Client-Nachrichten wurden aufgezeichnet, sind aber noch nicht eindeutig bestimmten Aktionen zugeordnet."
+        L10n.text("Bestätigt: LF1 nutzt HTTP/2 und gRPC über TCP-Port 50051."),
+        L10n.text("Bestätigt: gRPC-Pfad /metarpc.MetaRPC/Talk."),
+        L10n.text("In den Aufzeichnungen sichtbar: PROJECT_PLAY, PROJECT_PAUSE, PROJECT_STOP, PROJECT_NEXT_SLIDE, PROJECT_PREV_SLIDE und PROJECT_SET_SLIDE."),
+        L10n.text("Bestätigt durch Creator-Mitschnitt: POST http://LF1:7344/livelight/frame mit image/jpeg und HTTP 200. Dies ist eine Livebild-Schnittstelle, kein bestätigter Projektdatei-Upload."),
+        L10n.text("Kurze Client-Nachrichten wurden aufgezeichnet, sind aber noch nicht eindeutig bestimmten Aktionen zugeordnet.")
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("LF1-Protokollanalyse").font(.title2.bold())
+                Text(L10n.text("LF1-Protokollanalyse")).font(.title2.bold())
                 Spacer()
-                Text("Offline · keine Befehle an den LF1")
+                Text(L10n.text("Offline · keine Befehle an den LF1"))
                     .foregroundStyle(.secondary)
             }
-            GroupBox("Gesicherte Erkenntnisse") {
+            GroupBox(L10n.text("Gesicherte Erkenntnisse")) {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(findings, id: \.self) { finding in
                         Text("• " + finding).frame(maxWidth: .infinity, alignment: .leading)
@@ -1528,14 +1529,14 @@ struct LF1ProtocolAnalysisView: View {
                 }.padding(8)
             }
             HStack {
-                Button("PCAP-Datei untersuchen …") { openCapture() }
+                Button(L10n.text("PCAP-Datei untersuchen …")) { openCapture() }
                     .disabled(busy)
                     .buttonStyle(.borderedProminent)
                 Text(fileName).foregroundStyle(.secondary)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }
-            Text("Analyseergebnis (nur lokal)").font(.headline)
+            Text(L10n.text("Analyseergebnis (nur lokal)")).font(.headline)
             ScrollView {
                 Text(report)
                     .font(.system(.caption, design: .monospaced))
@@ -1544,7 +1545,7 @@ struct LF1ProtocolAnalysisView: View {
                     .padding(12)
             }
             .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-            Text("Unterstützt klassische Ethernet-PCAP-Dateien. Bei unvollständigen Mitschnitten können Analysefehler auftreten. Die Analyse beweist keine sichere Bildübertragung.")
+            Text(L10n.text("Unterstützt klassische Ethernet-PCAP-Dateien. Bei unvollständigen Mitschnitten können Analysefehler auftreten. Die Analyse beweist keine sichere Bildübertragung."))
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(20)
     }
@@ -1556,11 +1557,11 @@ struct LF1ProtocolAnalysisView: View {
         guard panel.runModal() == .OK, let capture = panel.url else { return }
         fileName = capture.lastPathComponent
         guard let script = Bundle.main.url(forResource: "lf1_analyzer", withExtension: "py") else {
-            report = "Fehler: lf1_analyzer.py fehlt im App-Paket."
+            report = L10n.text("Fehler: lf1_analyzer.py fehlt im App-Paket.")
             return
         }
         busy = true
-        report = "Analysiere " + fileName + " …"
+        report = L10n.format("Analysiere %@ …", fileName)
         let path = capture.path
         let scriptPath = script.path
         Task.detached {
@@ -1575,12 +1576,12 @@ struct LF1ProtocolAnalysisView: View {
                 try p.run()
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
-                result = String(data: data, encoding: .utf8) ?? "Ausgabe konnte nicht dekodiert werden."
+                result = String(data: data, encoding: .utf8) ?? L10n.text("Ausgabe konnte nicht dekodiert werden.")
             } catch {
-                result = "Analyse fehlgeschlagen: " + error.localizedDescription
+                result = L10n.format("Analyse fehlgeschlagen: %@", error.localizedDescription)
             }
             await MainActor.run {
-                self.report = result.isEmpty ? "Keine auswertbaren TCP-Daten gefunden." : result
+                self.report = result.isEmpty ? L10n.text("Keine auswertbaren TCP-Daten gefunden.") : result
                 self.busy = false
             }
         }
@@ -1670,9 +1671,9 @@ private final class SurfaceEffects {
         self.context = CIContext(mtlDevice: device)
     }
 
-    static let motifs = ["Seidenbruch","Blitzadern","Glaslamellen","Seeanemonen","Glühschwarm","Höhenlinien","Drahtfiguren","Diamantfalten","Biomembran","Lichtschalter","Interferenznetz","Rauchfäden","Finsternis","Kristalltreppe","Magnetpole","Flügeladern","Prismenregen","Lichtzopf","Gezeitenwirbel","Nachtlaternen"]
-    static let spaces = ["Freifeld","Strudel","Polartunnel","Spiegelkabinett"]
-    static let names = ["Farbstreifen","Ringe","Wellen","Spirale","Schachbrett","Plasma","Kaleidoskop","Funkeln","Lichtbahnen","Regen","Scan-Kanten","Scan-Isolinien","Scan-Farben","Streiflicht (Normalenkarte)","LF1-Disparitätswellen","LF1-Maskendistanz","Wasserlicht","Kristallzellen","Windrad","Orbitalperlen","Lichtfenster","Doppelwellen","Radar","Sterntunnel","Lichtgewebe","Polarlicht","Pulszellen","Schraffur","Neonkonturen","Helligkeitswanderung","Rasterdruck","Reliefglut","Tiefenschnitt","Tiefenterrassen","Kanten-Echo","Konturenthüllung"]
+    static let motifs = [L10n.text("Seidenbruch"),L10n.text("Blitzadern"),L10n.text("Glaslamellen"),L10n.text("Seeanemonen"),L10n.text("Glühschwarm"),L10n.text("Höhenlinien"),L10n.text("Drahtfiguren"),L10n.text("Diamantfalten"),L10n.text("Biomembran"),L10n.text("Lichtschalter"),L10n.text("Interferenznetz"),L10n.text("Rauchfäden"),L10n.text("Finsternis"),L10n.text("Kristalltreppe"),L10n.text("Magnetpole"),L10n.text("Flügeladern"),L10n.text("Prismenregen"),L10n.text("Lichtzopf"),L10n.text("Gezeitenwirbel"),L10n.text("Nachtlaternen")]
+    static let spaces = [L10n.text("Freifeld"),L10n.text("Strudel"),L10n.text("Polartunnel"),L10n.text("Spiegelkabinett")]
+    static let names = [L10n.text("Farbstreifen"),L10n.text("Ringe"),L10n.text("Wellen"),L10n.text("Spirale"),L10n.text("Schachbrett"),L10n.text("Plasma"),L10n.text("Kaleidoskop"),L10n.text("Funkeln"),L10n.text("Lichtbahnen"),L10n.text("Regen"),L10n.text("Scan-Kanten"),L10n.text("Scan-Isolinien"),L10n.text("Scan-Farben"),L10n.text("Streiflicht (Normalenkarte)"),L10n.text("LF1-Disparitätswellen"),L10n.text("LF1-Maskendistanz"),L10n.text("Wasserlicht"),L10n.text("Kristallzellen"),L10n.text("Windrad"),L10n.text("Orbitalperlen"),L10n.text("Lichtfenster"),L10n.text("Doppelwellen"),L10n.text("Radar"),L10n.text("Sterntunnel"),L10n.text("Lichtgewebe"),L10n.text("Polarlicht"),L10n.text("Pulszellen"),L10n.text("Schraffur"),L10n.text("Neonkonturen"),L10n.text("Helligkeitswanderung"),L10n.text("Rasterdruck"),L10n.text("Reliefglut"),L10n.text("Tiefenschnitt"),L10n.text("Tiefenterrassen"),L10n.text("Kanten-Echo"),L10n.text("Konturenthüllung")]
     private weak var cachedReference: NSImage?
     private var scanTexture: MTLTexture?
     private lazy var blank: MTLTexture? = {
@@ -1718,17 +1719,17 @@ private struct SceneStrip: View {
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
-                Text("SZENEN").font(.caption.bold()).tracking(1.4)
+                Text(L10n.text("SZENEN")).font(.caption.bold()).tracking(1.4)
                 Spacer()
-                Toggle("Show in Schleife",isOn:$mapping.loopShow).toggleStyle(.switch)
+                Toggle(L10n.text("Show in Schleife"),isOn:$mapping.loopShow).toggleStyle(.switch)
                 Menu {
-                    Button("Leere Szene") { mapping.addScene(copy:false) }
-                    Button("Aktuelle Szene duplizieren") { mapping.addScene(copy:true) }
+                    Button(L10n.text("Leere Szene")) { mapping.addScene(copy:false) }
+                    Button(L10n.text("Aktuelle Szene duplizieren")) { mapping.addScene(copy:true) }
                     Divider()
-                    Button("Nach links") { mapping.shiftScene(-1) }.disabled(mapping.activeIndex==0)
-                    Button("Nach rechts") { mapping.shiftScene(1) }.disabled(mapping.activeIndex+1==mapping.scenes.count)
-                    Button("Szene löschen",role:.destructive) { confirmDelete=true }.disabled(mapping.scenes.count<2)
-                } label: { Label("Szenen",systemImage:"plus.rectangle.on.rectangle") }.fixedSize()
+                    Button(L10n.text("Nach links")) { mapping.shiftScene(-1) }.disabled(mapping.activeIndex==0)
+                    Button(L10n.text("Nach rechts")) { mapping.shiftScene(1) }.disabled(mapping.activeIndex+1==mapping.scenes.count)
+                    Button(L10n.text("Szene löschen"),role:.destructive) { confirmDelete=true }.disabled(mapping.scenes.count<2)
+                } label: { Label(L10n.text("Szenen"),systemImage:"plus.rectangle.on.rectangle") }.fixedSize()
             }
             ScrollView(.horizontal) {
                 HStack {
@@ -1746,16 +1747,20 @@ private struct SceneStrip: View {
                 }
             }
             HStack {
-                TextField("Szenenname",text:$mapping.scenes[mapping.activeIndex].name).frame(minWidth: 70, maxWidth: 165)
-                Stepper("\(mapping.movieSeconds) Sekunden",value:$mapping.movieSeconds,in:1...300)
-                Stepper("\(mapping.scenes[mapping.activeIndex].repetitions) Durchläufe",value:$mapping.scenes[mapping.activeIndex].repetitions,in:1...32)
+                TextField(L10n.text("Szenenname"),text:$mapping.scenes[mapping.activeIndex].name).frame(minWidth: 70, maxWidth: 165)
+                let seconds = mapping.movieSeconds
+                let repetitions = mapping.scenes[mapping.activeIndex].repetitions
+                Stepper(L10n.format(seconds == 1 ? "%@ Sekunde" : "%@ Sekunden", String(seconds)),
+                        value: $mapping.movieSeconds, in: 1...300)
+                Stepper(L10n.format(repetitions == 1 ? "%@ Durchlauf" : "%@ Durchläufe", String(repetitions)),
+                        value: $mapping.scenes[mapping.activeIndex].repetitions, in: 1...32)
                 Spacer()
             }.controlSize(.small)
         }.padding(12).background(Color(white: 0.105))
         .disabled(mapping.deviceUnavailable)
-        .alert("Ausgewählte Szene löschen?",isPresented:$confirmDelete) {
-            Button("Abbrechen",role:.cancel) {}
-            Button("Löschen",role:.destructive) { mapping.removeScene() }
+        .alert(L10n.text("Ausgewählte Szene löschen?"),isPresented:$confirmDelete) {
+            Button(L10n.text("Abbrechen"),role:.cancel) {}
+            Button(L10n.text("Löschen"),role:.destructive) { mapping.removeScene() }
         }
     }
 }

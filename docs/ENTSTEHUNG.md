@@ -1,5 +1,7 @@
 # Wie Open Lightform entstanden ist
 
+**Deutsch** · [English](ENTSTEHUNG.en.md)
+
 [Projektübersicht](../README.md) · [Geteilter Chat zum Projektstart](https://chatgpt.com/share/6aff8e17-a578-83eb-85ca-71131a507516)
 
 Ausgangspunkt war der Wunsch, einen vorhandenen Lightform LF1 mit einer modernen Mac-Anwendung weiterzuverwenden. Die Projektleitung brachte die Hardware, die gestalterischen Anforderungen, Aufzeichnungen der Gerätekommunikation und Rückmeldungen aus dem praktischen Einsatz ein. ChatGPT und Codex von OpenAI unterstützten die Umsetzung mit Code, Auswertungen, Testpaketen und Dokumentation.
