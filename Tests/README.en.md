@@ -13,6 +13,10 @@ cc Tests/ScanGeometryTest.c -lm -o /tmp/olf-geometry-test
 
 [ScanGeometryTest.c](ScanGeometryTest.c) tests known distances and invalid measurements. It exits with status 0 on success.
 
+## LFC scan retrieval without a device
+
+`python3 Tests/test_lfc_scan.py` checks synthetic fixtures, HTTP GET paths, rejection of invalid data, and separation of LF1/LFC actions. It does not connect to a device.
+
 ## Effects on the Mac
 
 ```sh

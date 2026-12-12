@@ -247,6 +247,20 @@ final class MappingModel: ObservableObject {
     @Published var experimentalControl = true
     @Published var uploadStatus = L10n.text("Noch keine LF1-Übertragung")
     @Published var lf1Address = ""
+    @Published var lfcAddress = ""
+    @Published var hardwareModel: HardwareModel = .lf1
+
+    enum HardwareModel: String, CaseIterable, Identifiable {
+        case lf1 = "LF1"
+        case lfc = "LFC"
+        case lf2 = "LF2"
+        case lf2Plus = "LF2+"
+
+        var id: String { rawValue }
+        var allowsLF1Commands: Bool { self == .lf1 }
+        var allowsExistingScan: Bool { self == .lf1 || self == .lfc }
+        var requiresSafetyUpdate: Bool { self == .lf2 || self == .lf2Plus }
+    }
 
     enum CalibrationStyle: String, CaseIterable, Identifiable {
         case grid = "Raster + Fadenkreuz"
@@ -293,9 +307,15 @@ final class MappingModel: ObservableObject {
     enum DeviceAction { case scan, fetch, publish }
 
     func performDeviceAction(_ action: DeviceAction) {
-        guard !deviceUnavailable else { return }
-        let host = lf1Address.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard IPv4Address(host) != nil else { notice = L10n.text("Bitte eine gültige LF1-IPv4-Adresse eingeben."); return }
+        let model = hardwareModel
+        guard !deviceUnavailable,
+              action == .fetch ? model.allowsExistingScan : model.allowsLF1Commands else { return }
+        let address = model == .lfc ? lfcAddress : lf1Address
+        let host = address.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard IPv4Address(host) != nil else {
+            notice = model == .lfc ? L10n.text("Bitte eine gültige LFC-IPv4-Adresse eingeben.") : L10n.text("Bitte eine gültige LF1-IPv4-Adresse eingeben.")
+            return
+        }
         let timeline = sceneSnapshot()
         let seconds = timeline.reduce(0) { $0+$1.seconds*$1.repetitions }
         if action == .publish && !timeline.contains(where: { $0.surfaces.contains(where:{ $0.isVisible && $0.opacity > 0 }) }) {
@@ -338,13 +358,22 @@ final class MappingModel: ObservableObject {
                     try await LF1Tools.run("publisher",["send",package.path,host])
                     notice = L10n.text("LF1 bestätigt den Upload. Play wurde gesendet.")
                 } else {
-                    notice = action == .scan ? L10n.text("LF1 scannt und verarbeitet die Szene …") : L10n.text("Lade letzten LF1-Scan …")
-                    try await LF1Tools.run("scan",[action == .scan ? "scannen" : "abrufen",host,dir.path])
+                    let isLFC = model == .lfc
+                    let command: String
+                    if isLFC {
+                        notice = L10n.text("Lade letzten LFC-Scan …")
+                        command = "lfc-abrufen"
+                    } else {
+                        notice = action == .scan ? L10n.text("LF1 scannt und verarbeitet die Szene …") : L10n.text("Lade letzten LF1-Scan …")
+                        command = action == .scan ? "scannen" : "abrufen"
+                    }
+                    try await LF1Tools.run("scan",[command,host,dir.path])
                     let folders = try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)
-                    guard let folder = folders.first(where: { $0.lastPathComponent.hasPrefix("LF1-Scan-") }) else {
+                    let prefix = isLFC ? "LFC-Scan-" : "LF1-Scan-"
+                    guard let folder = folders.first(where: { $0.lastPathComponent.hasPrefix(prefix) }) else {
                         throw LF1Tools.error(L10n.text("Kein Scanordner empfangen."))
                     }
-                    try applyDeviceScan(folder)
+                    try applyDeviceScan(folder, source: model)
                 }
             } catch { notice = error.localizedDescription }
         }
@@ -358,7 +387,7 @@ final class MappingModel: ObservableObject {
         do { try applyDeviceScan(folder) } catch { notice = error.localizedDescription }
     }
 
-    private func applyDeviceScan(_ folder: URL) throws {
+    private func applyDeviceScan(_ folder: URL, source: HardwareModel? = nil) throws {
         let scan = try DeviceScan(folder:folder)
         guard let projector = scan.image("projector.jpg") else { throw LF1Tools.error(L10n.text("Projektorbild fehlt.")) }
         deviceScan = scan
@@ -366,7 +395,11 @@ final class MappingModel: ObservableObject {
         image = projector
         showBackground = true
         calibrationVisible = false
-        notice = L10n.text("LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
+        if source == .lfc {
+            notice = L10n.text("LFC-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
+        } else {
+            notice = L10n.text("LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
+        }
     }
 
     private var normalImage: NSImage?
@@ -678,7 +711,7 @@ final class MappingModel: ObservableObject {
     // Aus dem Lightform-Creator-PCAP bestätigt: POST /livelight/frame,
     // Content-Type image/jpeg, Port 7344. Ausschließlich auf ausdrücklichen Klick.
     func uploadToLF1() {
-        guard !isUploading, !isLiveStreaming else { return }
+        guard hardwareModel.allowsLF1Commands, !isUploading, !isLiveStreaming else { return }
         let octets = lf1Address.split(separator: ".", omittingEmptySubsequences: false)
         guard octets.count == 4,
               octets.allSatisfy({ part in
@@ -731,7 +764,7 @@ final class MappingModel: ObservableObject {
     }
 
     private func startExperimentalLF1Control() {
-        guard experimentalControl else { return }
+        guard hardwareModel.allowsLF1Commands, experimentalControl else { return }
         guard let helper = Bundle.main.url(forResource: "lf1_live_control", withExtension: "py") else {
             uploadStatus = L10n.text("LF1-Steuerung fehlt im App-Bundle")
             return
@@ -766,7 +799,7 @@ final class MappingModel: ObservableObject {
     // Wiederholt das aktuelle zusammengesetzte Standbild mit höchstens ca. 8 fps.
     // Die Live-Modus-Aktivierung des LF1 ist weiterhin nicht bekannt.
     func startLiveStreaming() {
-        guard liveTask == nil, !isLiveStreaming, !isUploading else { return }
+        guard hardwareModel.allowsLF1Commands, liveTask == nil, !isLiveStreaming, !isUploading else { return }
         let octets = lf1Address.split(separator: ".", omittingEmptySubsequences: false)
         guard octets.count == 4,
               octets.allSatisfy({ part in
@@ -1176,15 +1209,18 @@ struct MappingEditorView: View {
                 Button(mapping.isLiveStreaming ? L10n.text("Live stoppen") : L10n.text("Live starten (8 fps)")) {
                     if mapping.isLiveStreaming { mapping.stopLiveStreaming() } else { mapping.startLiveStreaming() }
                 }.disabled(mapping.isUploading)
-            }.fixedSize()
+            }.fixedSize().disabled(!mapping.hardwareModel.allowsLF1Commands)
             Spacer()
             Button { mapping.showProjectionWindow() } label: { Label(L10n.text("Vorschau"), systemImage: "display") }
             Button { mapping.performDeviceAction(.publish) } label: {
                 Label(L10n.text("Show veröffentlichen"), systemImage: "square.and.arrow.up")
             }.buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
-                .disabled(mapping.deviceUnavailable)
-            Button { devicePanel = true } label: { Image(systemName: "slider.horizontal.3") }
+                .disabled(mapping.deviceUnavailable || !mapping.hardwareModel.allowsLF1Commands)
+            Button {
+                if mapping.hardwareModel.allowsLF1Commands { devicePanel = true }
+            } label: { Image(systemName: "slider.horizontal.3") }
                 .help(Text(L10n.text("Gerätesteuerung und Diagnose"))).accessibilityLabel(Text(L10n.text("Gerätesteuerung und Diagnose")))
+                .disabled(!mapping.hardwareModel.allowsLF1Commands)
         }.padding(.horizontal, 12).frame(height: 48)
     }
 
@@ -1311,13 +1347,36 @@ struct MappingEditorView: View {
     }
 
     @ViewBuilder private var projectControls: some View {
-        Text("LIGHTFORM LF1").font(.caption.bold()).tracking(1.4)
-        TextField(L10n.text("LF1-Adresse"), text: $mapping.lf1Address)
-        Button { mapping.performDeviceAction(.scan) } label: {
-            Label(L10n.text("Neuer Scan"), systemImage: "viewfinder").frame(maxWidth: .infinity)
-        }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
+        Text("LIGHTFORM").font(.caption.bold()).tracking(1.4)
+        Picker(L10n.text("Gerätemodell"), selection: $mapping.hardwareModel) {
+            ForEach(MappingModel.HardwareModel.allCases) { model in
+                Text(model.rawValue).tag(model)
+            }
+        }.disabled(mapping.deviceUnavailable)
+        if mapping.hardwareModel == .lf1 {
+            TextField(L10n.text("LF1-Adresse"), text: $mapping.lf1Address)
+            Button { mapping.performDeviceAction(.scan) } label: {
+                Label(L10n.text("Neuer Scan"), systemImage: "viewfinder").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
+        } else if mapping.hardwareModel == .lfc {
+            TextField(L10n.text("LFC-Adresse"), text: $mapping.lfcAddress)
+            Text(L10n.text("LFC experimentell: Nur ein vorhandener Scan kann geladen werden."))
+                .font(.caption).foregroundStyle(.secondary)
+            Button { mapping.performDeviceAction(.fetch) } label: {
+                Label(L10n.text("Letzten Scan vom LFC holen"), systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered).disabled(mapping.deviceUnavailable)
+        } else if mapping.hardwareModel.requiresSafetyUpdate {
+            Text(L10n.text("LF2/LF2+ noch nicht unterstützt. Vor jeder Nutzung das offizielle Sicherheitsupdate installieren."))
+                .font(.caption).foregroundStyle(.secondary)
+            if let url = URL(string: "https://lightform.notion.site/Firmware-Update-Workflow-462f094bf1a546ccaab2b79e539d8ec4") {
+                Link(L10n.text("Sicherheitsupdate von Lightform"), destination: url).font(.caption)
+            }
+        }
         Menu(L10n.text("Weitere Scans")) {
-            Button(L10n.text("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
+            if mapping.hardwareModel == .lf1 {
+                Button(L10n.text("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
+            }
             Button(L10n.text("LF1-Scanordner öffnen …")) { mapping.importDeviceScan() }.disabled(mapping.scanning)
             Button(mapping.scanning ? L10n.text("Mac-Scan abbrechen") : L10n.text("Mit Mac-Kamera scannen")) { mapping.toggleScan() }
         }

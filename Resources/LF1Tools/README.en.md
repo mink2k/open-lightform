@@ -12,6 +12,8 @@
 | `disparity.png`, `invDisparity.png` | Relative depth data for selection and effects |
 | `mask.png`, `invMaskDistance.png` | Device mask and distance data for edge processing |
 
+`lfc-abrufen` retrieves the same seven files experimentally using HTTP GET (without redirects) into an `LFC-Scan-…` folder. It does not start a scan or change any show. [Hardware test guide](../../docs/HARDWARE.en.md)
+
 ## Publish
 
 [publisher.py](publisher.py) uses FFmpeg and ffprobe. `pack` packages a video. `sequence` processes scenes, repeats, and loop mode. `send` validates the archive and transfers it on port 7346. After confirmation, the command-line helper sends an OSC play command over UDP port 8000.

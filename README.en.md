@@ -4,7 +4,7 @@
 
 An independent macOS projection-mapping editor for the Lightform LF1. Scan a room with the LF1, mask surfaces on the scan, and publish an animated sequence for playback on the device.
 
-The original software is no longer developed. Open Lightform takes advantage of Apple's Metal graphics engine and is optimized for Apple Silicon. The LF1 receives a single rendered video that plays in a loop; it does not play the application's scenes natively. The [project history](docs/ENTSTEHUNG.en.md) covers how device communication was investigated with Wireshark. Compatibility with devices other than the LF1 is not confirmed.
+The original software is no longer developed. Open Lightform takes advantage of Apple's Metal graphics engine and is optimized for Apple Silicon. The LF1 receives a single rendered video that plays in a loop; it does not play the application's scenes natively. The [project history](docs/ENTSTEHUNG.en.md) covers how device communication was investigated with Wireshark. LFC can be selected for experimental retrieval of an existing scan. New scans, show upload and live output remain LF1-only. LF2 and LF2+ are not yet supported. [Status and test guide](docs/HARDWARE.en.md)
 
 **Version 2.7 · macOS 14+ · SwiftUI and Metal · Lightform LF1**
 

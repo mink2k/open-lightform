@@ -8,7 +8,7 @@ Zu dem Umstand das die original Software nicht weiter entwickelt wird, kommt hin
 
 Nach dem rendern wird Aktuell nur ein Video, welches in Schleife läuft, auf den LF übertragen. Szenenplay gibt. es aktuell nicht, wird von meiner Seite auch nicht benötigt.
 
-Wenn ihr dies für ein anderes Lightform Gerät nutzen möchtet, schaut euch meinen Workflow bei GPT an. Über diesen und in Verbindung mit Wireshark ist es total einfach die Verbindung mit anderen LF Geräten herzustellen.
+Der LFC lässt sich experimentell zum Abrufen eines vorhandenen Scans auswählen. Neue Scans, Show-Upload und Live-Ausgabe bleiben LF1-Funktionen. LF2 und LF2+ sind noch nicht unterstützt. [Stand und Testanleitung](docs/HARDWARE.md)
 
 **Version 2.7 · macOS 14+ · SwiftUI und Metal · Lightform LF1**
 
