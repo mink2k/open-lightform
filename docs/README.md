@@ -1,5 +1,7 @@
 # Dokumentation
 
+**Deutsch** · [English](README.en.md)
+
 [Zur Projektübersicht](../README.md)
 
 - [Entstehung und Zusammenarbeit](ENTSTEHUNG.md) beschreibt den Weg vom Gerätetest zum Editor und die Rolle von ChatGPT und Codex.

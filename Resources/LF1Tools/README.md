@@ -1,5 +1,7 @@
 # LF1 scannen und Shows veröffentlichen
 
+**Deutsch** · [English](README.en.md)
+
 [Zurück zu Resources](../README.md) · [Swift-Aufruf](../../Source/LF1Workflow.swift)
 
 ## Scan

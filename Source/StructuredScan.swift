@@ -26,10 +26,10 @@ private final class ScanCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDe
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        guard session.canAddInput(input) else { throw ScanError.message("Kamera nicht verfügbar.") }
+        guard session.canAddInput(input) else { throw ScanError.message(L10n.text("Kamera nicht verfügbar.")) }
         session.addInput(input)
         if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
-        guard session.canAddOutput(output) else { throw ScanError.message("Kamera liefert kein Videobild.") }
+        guard session.canAddOutput(output) else { throw ScanError.message(L10n.text("Kamera liefert kein Videobild.")) }
         session.addOutput(output)
         output.setSampleBufferDelegate(self, queue: queue)
         session.startRunning()
@@ -57,26 +57,26 @@ enum StructuredScan {
 
     static func acquire(rig: RigCalibration?, progress: (String) -> Void) async throws -> (NSImage, GeometryMaps?) {
         guard NSScreen.screens.count > 1 else {
-            throw ScanError.message("Projektor als erweitertes Display anschließen.")
+            throw ScanError.message(L10n.text("Projektor als erweitertes Display anschließen."))
         }
         guard await AVCaptureDevice.requestAccess(for: .video) else {
-            throw ScanError.message("Kamerazugriff in den Systemeinstellungen freigeben.")
+            throw ScanError.message(L10n.text("Kamerazugriff in den Systemeinstellungen freigeben."))
         }
         let cameras = AVCaptureDevice.devices(for: .video)
         let screens = Array(NSScreen.screens.dropFirst())
-        guard !cameras.isEmpty else { throw ScanError.message("Keine macOS-Kamera gefunden.") }
+        guard !cameras.isEmpty else { throw ScanError.message(L10n.text("Keine macOS-Kamera gefunden.")) }
         let screenMenu = NSPopUpButton(), cameraMenu = NSPopUpButton()
         screens.forEach { screenMenu.addItem(withTitle: $0.localizedName) }
         cameras.forEach { cameraMenu.addItem(withTitle: $0.localizedName) }
         let alert = NSAlert()
-        alert.messageText = "Szene mit strukturiertem Licht scannen"
-        alert.informativeText = "Projektorausgang und Kamera auswählen. Die Kamera muss die beleuchtete Szene sehen. Während der wechselnden Hell-Dunkel-Muster Kamera, Projektor und Objekte stillhalten."
+        alert.messageText = L10n.text("Szene mit strukturiertem Licht scannen")
+        alert.informativeText = L10n.text("Projektorausgang und Kamera auswählen. Die Kamera muss die beleuchtete Szene sehen. Während der wechselnden Hell-Dunkel-Muster Kamera, Projektor und Objekte stillhalten.")
         let stack = NSStackView(views: [screenMenu, cameraMenu])
         stack.orientation = .vertical
         stack.frame = NSRect(x: 0, y: 0, width: 320, height: 68)
         alert.accessoryView = stack
-        alert.addButton(withTitle: "Scan starten")
-        alert.addButton(withTitle: "Abbrechen")
+        alert.addButton(withTitle: L10n.text("Scan starten"))
+        alert.addButton(withTitle: L10n.text("Abbrechen"))
         guard alert.runModal() == .alertFirstButtonReturn else { throw CancellationError() }
         let screen = screens[screenMenu.indexOfSelectedItem]
         let camera = ScanCamera()
@@ -104,12 +104,12 @@ enum StructuredScan {
                 try await Task.sleep(for: .milliseconds(40))
                 if let frame = camera.frame(), frame.serial > serial { return frame }
             }
-            throw ScanError.message("Kein frisches Kamerabild empfangen.")
+            throw ScanError.message(L10n.text("Kein frisches Kamerabild empfangen."))
         }
         let pixels = cols * rows
         let white = try await expose(Array(repeating: 255, count: pixels))
         let black = try await expose(Array(repeating: 0, count: pixels))
-        guard white.width == black.width, white.height == black.height else { throw ScanError.message("Kameraformat wechselte.") }
+        guard white.width == black.width, white.height == black.height else { throw ScanError.message(L10n.text("Kameraformat wechselte.")) }
         let count = white.width * white.height
         func luminance(_ bytes: [UInt8], _ i: Int) -> Int {
             let j = i * 4
@@ -122,7 +122,7 @@ enum StructuredScan {
             let bits = axis == 0 ? 9 : 8
             for bit in (0..<bits).reversed() {
                 step += 1
-                progress("Scan: Musterpaar " + String(step) + " von 17")
+                progress(L10n.format("Scan: Musterpaar %@ von 17", String(step)))
                 let pattern: [UInt8] = (0..<pixels).map { i in
                     let v = axis == 0 ? i % cols : i / cols
                     return ((v ^ (v >> 1)) >> bit) & 1 == 1 ? 255 : 0
@@ -130,7 +130,7 @@ enum StructuredScan {
                 let pos = try await expose(pattern)
                 let neg = try await expose(pattern.map { 255 - $0 })
                 guard [pos,neg].allSatisfy({ $0.width == white.width && $0.height == white.height })
-                else { throw ScanError.message("Kameraformat wechselte.") }
+                else { throw ScanError.message(L10n.text("Kameraformat wechselte.")) }
                 for i in 0..<count where valid[i] {
                     let d = luminance(pos.bgra,i) - luminance(neg.bgra,i)
                     if abs(d) < 9 { valid[i] = false; continue }
@@ -154,18 +154,18 @@ enum StructuredScan {
             for c in 0..<3 { rgb[4*i+c] = UInt8(sums[4*i+c]/sums[4*i+3]) }
             rgb[4*i+3] = 255
         }
-        guard hits > 100 else { throw ScanError.message("Zu wenig gültige Zuordnungen. Kamerabild, Fokus und Umgebungslicht prüfen.") }
+        guard hits > 100 else { throw ScanError.message(L10n.text("Zu wenig gültige Zuordnungen. Kamerabild, Fokus und Umgebungslicht prüfen.")) }
         let cg = CGImage(width: cols, height: rows, bitsPerComponent: 8, bitsPerPixel: 32,
             bytesPerRow: cols*4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
             provider: CGDataProvider(data: Data(rgb) as CFData)!, decode: nil,
             shouldInterpolate: true, intent: .defaultIntent)!
-        progress("Scan abgeschlossen: " + String(hits * 100 / pixels) + " % der Projektionsfläche erfasst.")
+        progress(L10n.format("Scan abgeschlossen: %@ %% der Projektionsfläche erfasst.", String(hits * 100 / pixels)))
         let maps = rig.flatMap { calibration in
             GeometryMaps.reconstruct(calibration,xs:coordinates[0],ys:coordinates[1],valid:valid,
                 cameraWidth:white.width,cameraHeight:white.height,width:cols,height:rows)
         }
-        if rig != nil && maps == nil { progress("Farbscan fertig. Keine gültige Geometrie für diese Kalibrierung.") }
+        if rig != nil && maps == nil { progress(L10n.text("Farbscan fertig. Keine gültige Geometrie für diese Kalibrierung.")) }
         return (NSImage(cgImage: cg, size: NSSize(width: cols, height: rows)),maps)
     }
 }

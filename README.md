@@ -1,7 +1,6 @@
 # Open Lightform
 
-Please note: This repository is written in my native language, German. I chose this approach due to the complexity involved. Please feel free to use a translator or an AI tool of your choice to access the content in English. Any form of communication can also take place in English.
-_____________________________________________
+**Deutsch** · [English](README.en.md)
 
 Ein unabhängiger macOS-Editor für Projection Mapping mit dem Lightform LF1. Mit dem LF1 den Raum scannen, auf dem Scan Flächen maskieren und eine animierte Szenenfolge für die Wiedergabe auf dem Gerät veröffentlichen. 
 
@@ -18,6 +17,8 @@ Wenn ihr dies für ein anderes Lightform Gerät nutzen möchtet, schaut euch mei
 ## Fertige Mac-App installieren
 
 Wenn unter **Releases** ein Download namens **Open-Lightform-Mac.zip** verfügbar ist, entpacke ihn und ziehe **Open Lightform.app** in den Ordner **Programme**. Zum Starten der fertigen App und für die eingebauten Effekte genügt ein Metal-fähiger Mac ab macOS 14. Xcode ist dafür entbehrlich.
+
+Open Lightform folgt der bevorzugten macOS-App-Sprache. Eigene Namen in bestehenden Projekten bleiben unverändert.
 
 Für die Gerätefunktionen gelten die [zusätzlichen Voraussetzungen](#gerätefunktionen). Xcode mit Metal-Compiler ist für den lokalen Build und für den [optionalen Import von Creator-Effekten](Tools/README.md) erforderlich. Wer die App nur nutzen möchte, kann den Abschnitt zum lokalen Build überspringen.
 
@@ -50,7 +51,7 @@ Der vertraute Ablauf aus Scan, Flächenauswahl und Effektgestaltung stammt aus L
 
 | Bereich | Umsetzung in Open Lightform |
 | --- | --- |
-| Oberfläche | Ein deutschsprachiger SwiftUI-Editor mit Ebenen links, Projektionsfläche in der Mitte, Inspektor rechts und Szenenleiste unten. |
+| Oberfläche | Ein deutsch- und englischsprachiger SwiftUI-Editor mit Ebenen links, Projektionsfläche in der Mitte, Inspektor rechts und Szenenleiste unten. |
 | Bildausgabe | Die Effekte laufen auf dem Mac mit Metal. Core Image setzt perspektivisch verzerrte Ebenen, Masken und Mischmodi zu einem Projektorbild mit schwarzem Hintergrund zusammen. |
 | Effekte | Die öffentliche Ausgabe enthält 36 eigene Effekte und 80 Varianten aus 20 weiteren Motiven in vier Darstellungsarten. Einige Effekte benötigen Scanbilder oder Geometriekarten. |
 | Masken | Zauberstab, Pinsel, Lasso und Polygon bearbeiten Full-HD-Masken. Der Auswahleditor lässt sich für Details bis auf 800 % vergrößern. |
@@ -97,7 +98,7 @@ Mac und LF1 mit demselben Netzwerk verbinden und die IP-Adresse des eigenen Ger�
 
 ## Tests und Download-Build
 
-`bash Tests/check-macos.sh` baut die App und prüft die 116 Shader-Einträge auf einem Mac mit Metal-Gerät. Bei einem Push auf `main` oder `master` erstellt [GitHub Actions](.github/workflows/README.md) automatisch einen Build für Apple Silicon und Intel. Das App-ZIP steht bei erfolgreichem Abschluss im Workflow bereit. Für die öffentliche Freigabe ist ein eigener Release-Schritt vorgesehen.
+`bash Tests/check-macos.sh` baut die App und prüft die 116 Shader-Einträge auf einem Mac mit Metal-Gerät. Bei einem Push auf `main` oder `master` erstellt [GitHub Actions](.github/workflows/README.md) automatisch einen Build für Apple Silicon und Intel. Das App-ZIP steht bei erfolgreichem Abschluss im Workflow bereit. Bei Änderungen an App, Werkzeugen oder Build-Dateien in einem Pull Request aus demselben Repository läuft ebenfalls ein Test-Build. Für die öffentliche Freigabe ist ein eigener Release-Schritt vorgesehen.
 
 ## Wie Open Lightform entstanden ist
 

@@ -23,13 +23,13 @@ final class AudioInput: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
                     let session = AVCaptureSession()
                     let input = try AVCaptureDeviceInput(device: device)
                     let output = AVCaptureAudioDataOutput()
-                    guard session.canAddInput(input) else { throw Self.failure("Mikrofoneingang nicht verfügbar.") }
+                    guard session.canAddInput(input) else { throw Self.failure(L10n.text("Mikrofoneingang nicht verfügbar.")) }
                     session.addInput(input)
-                    guard session.canAddOutput(output) else { throw Self.failure("Kein Audioausgang verfügbar.") }
+                    guard session.canAddOutput(output) else { throw Self.failure(L10n.text("Kein Audioausgang verfügbar.")) }
                     session.addOutput(output)
                     output.setSampleBufferDelegate(self, queue: self.queue)
                     session.startRunning()
-                    guard session.isRunning else { throw Self.failure("Mikrofon konnte nicht gestartet werden.") }
+                    guard session.isRunning else { throw Self.failure(L10n.text("Mikrofon konnte nicht gestartet werden.")) }
                     self.session = session
                     self.updated = ProcessInfo.processInfo.systemUptime
                     continuation.resume()
@@ -83,19 +83,19 @@ final class AudioControl: ObservableObject {
         let request = generation
         defer { if generation == request { pending = false } }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            return "Mikrofonzugriff in den macOS-Datenschutzeinstellungen erlauben."
+            return L10n.text("Mikrofonzugriff in den macOS-Datenschutzeinstellungen erlauben.")
         }
         guard generation == request else { return nil }
         let devices = AVCaptureDevice.devices(for: .audio)
-        guard !devices.isEmpty else { return "Kein Audioeingang gefunden." }
+        guard !devices.isEmpty else { return L10n.text("Kein Audioeingang gefunden.") }
         let menu = NSPopUpButton(frame: NSRect(x:0,y:0,width:300,height:28), pullsDown:false)
         devices.forEach { menu.addItem(withTitle: $0.localizedName) }
         let alert = NSAlert()
-        alert.messageText = "Audioeingang für Effekte"
-        alert.informativeText = "Der Pegel dieses Eingangs steuert die Effekte aller Flächen mit aktivierter Audio-Stärke."
+        alert.messageText = L10n.text("Audioeingang für Effekte")
+        alert.informativeText = L10n.text("Der Pegel dieses Eingangs steuert die Effekte aller Flächen mit aktivierter Audio-Stärke.")
         alert.accessoryView = menu
-        alert.addButton(withTitle: "Aktivieren")
-        alert.addButton(withTitle: "Abbrechen")
+        alert.addButton(withTitle: L10n.text("Aktivieren"))
+        alert.addButton(withTitle: L10n.text("Abbrechen"))
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let selected = devices[menu.indexOfSelectedItem]
         do {
@@ -112,14 +112,14 @@ struct AudioControls: View {
     let report: (String) -> Void
     var body: some View {
         HStack {
-            Button(audio.deviceName == nil ? "Audio aktivieren" : "Audio stoppen") {
+            Button(audio.deviceName == nil ? L10n.text("Audio aktivieren") : L10n.text("Audio stoppen")) {
                 if audio.deviceName != nil { audio.stop() }
                 else { Task { if let message = await audio.choose() { report(message) } } }
             }.disabled(audio.pending)
             if let name = audio.deviceName {
                 TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                     ProgressView(value: audio.input.level()).frame(width: 72)
-                        .accessibilityLabel("Mikrofonpegel")
+                        .accessibilityLabel(Text(L10n.text("Mikrofonpegel")))
                 }
                 Text(name).font(.caption)
             }

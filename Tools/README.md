@@ -1,5 +1,7 @@
 # Eigene Lightform-Creator-Effekte übernehmen
 
+**Deutsch** · [English](README.en.md)
+
 Der Import ist für Besitzer der vier unten genannten Built-In-Pakete gedacht. Verwende nur vertrauenswürdige Originaldateien, die du für diesen Zweck nutzen und umwandeln darfst. Das Werkzeug liest die ZIPs direkt. Die Originalpakete musst du selbst bereitstellen. Hinweise zu Drittinhalten stehen in [NOTICE.md](../NOTICE.md).
 
 ## Einmal auf dem Mac einrichten
@@ -15,6 +17,8 @@ Der Import ist für Besitzer der vier unten genannten Built-In-Pakete gedacht. V
 3. Im Hauptordner **Creator-Effekte importieren.command** doppelklicken und den Ordner mit den vier ZIPs auswählen. Alternativ im Hauptordner im Terminal `bash "Creator-Effekte importieren.command"` ausführen.
 4. Der Import braucht Python 3, Xcode mit Metal-Compiler, glslc und SPIRV-Cross. Ist Homebrew vorhanden, fragt der Starter vor der Installation fehlender Werkzeuge nach. Manuell lautet der Befehl `brew install shaderc spirv-cross`. Ohne Homebrew müssen beide Programme bereits im Suchpfad liegen.
 5. Nach der Erfolgsmeldung Open Lightform mit **⌘Q** beenden und die neue App öffnen. Eine Fläche anlegen und rechts unter **Effekt → Lightform Creator** zuerst **Checkerboard** ausprobieren. Effekte mit Scandaten benötigen einen passenden Scan. Presets erscheinen bei Effekten, die welche enthalten.
+
+Terminalmeldungen folgen der Spracheinstellung des Terminals. Mit `OPEN_LIGHTFORM_LANGUAGE=de` oder `OPEN_LIGHTFORM_LANGUAGE=en` vor dem Befehl lässt sich die Sprache für einen Aufruf festlegen.
 
 ## Was passiert beim Import?
 

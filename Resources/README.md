@@ -1,5 +1,7 @@
 # Laufzeitressourcen
 
+**Deutsch** · [English](README.en.md)
+
 [Projektübersicht](../README.md) · [Scan und Veröffentlichung](LF1Tools/README.md)
 
 | Datei | Verwendung |

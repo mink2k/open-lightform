@@ -1,5 +1,7 @@
 # Effektkatalog für Version 2.7
 
+**Deutsch** · [English](EFFEKTE.en.md)
+
 [Projektübersicht](../README.md) · [Metal-Code](../Source/Effects.metal) · [Copyright und Creator-Effekte](../NOTICE.md)
 
 Die 116 öffentlichen Einträge bestehen aus 36 Basiseffekten und 80 Varianten. Die Zahlen in den Tabellen sind die IDs im gespeicherten Projekt. Wer ohne Gerät beginnt, kann zum Beispiel **Wasserlicht** oder **Blitzadern → Strudel** ausprobieren.

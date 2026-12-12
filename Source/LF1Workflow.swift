@@ -11,7 +11,7 @@ struct DeviceScan: Codable {
         for name in Self.names {
             let data = try Data(contentsOf:folder.appendingPathComponent(name))
             guard NSBitmapImageRep(data:data) != nil else {
-                throw LF1Tools.error("Scanbild unlesbar: " + name)
+                throw LF1Tools.error(L10n.format("Scanbild unlesbar: %@", name))
             }
             files[name] = data
         }
@@ -26,7 +26,7 @@ enum LF1Tools {
     }
     static func run(_ tool: String,_ arguments: [String]) async throws {
         guard let script = Bundle.main.url(forResource:tool,withExtension:"py",subdirectory:"LF1Tools") else {
-            throw error("LF1-Hilfsprogramm fehlt im App-Bundle: " + tool)
+            throw error(L10n.format("LF1-Hilfsprogramm fehlt im App-Bundle: %@", tool))
         }
         try await Task.detached(priority:.userInitiated) {
             let process = Process()
@@ -46,7 +46,7 @@ enum LF1Tools {
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
                 let output = String(decoding:data.suffix(2500),as:UTF8.self)
-                throw error(output.isEmpty ? "LF1-Hilfsprogramm beendet: " + String(process.terminationStatus) : output)
+                throw error(output.isEmpty ? L10n.format("LF1-Hilfsprogramm beendet: %@", String(process.terminationStatus)) : L10n.helperDiagnostic(output))
             }
         }.value
     }

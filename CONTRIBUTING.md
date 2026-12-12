@@ -1,5 +1,7 @@
 # Mitmachen bei Open Lightform
 
+**Deutsch** · [English](CONTRIBUTING.en.md)
+
 Zum Einstieg eine Aufgabe aus dem [Entwicklungsplan](docs/ROADMAP.md) wählen. Der [Quellcode-Wegweiser](Source/README.md) führt zu den jeweils beteiligten Dateien.
 
 ## Einen Fehler melden

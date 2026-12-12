@@ -22,23 +22,23 @@ enum ShowMovie {
         func failure(_ message: String) -> Error {
             writer.error ?? NSError(domain:"OpenLight.Video",code:1,userInfo:[NSLocalizedDescriptionKey:message])
         }
-        guard writer.canAdd(input) else { throw failure("H.264-Encoder fehlt.") }
+        guard writer.canAdd(input) else { throw failure(L10n.text("H.264-Encoder fehlt.")) }
         writer.add(input)
-        guard writer.startWriting() else { throw failure("Encoderstart fehlgeschlagen.") }
+        guard writer.startWriting() else { throw failure(L10n.text("Encoderstart fehlgeschlagen.")) }
         defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime:.zero)
-        guard let pool = adaptor.pixelBufferPool else { throw failure("Kein Videopuffer.") }
+        guard let pool = adaptor.pixelBufferPool else { throw failure(L10n.text("Kein Videopuffer.")) }
         let start = ProcessInfo.processInfo.systemUptime
         var frames = 0
         while true {
             try Task.checkCancellation()
             let elapsed = ProcessInfo.processInfo.systemUptime-start
             if elapsed >= Double(seconds) { break }
-            guard writer.status == .writing else { throw failure("Videoaufnahme unterbrochen.") }
+            guard writer.status == .writing else { throw failure(L10n.text("Videoaufnahme unterbrochen.")) }
             if input.isReadyForMoreMediaData {
                 var storage: CVPixelBuffer?
                 guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&storage)==kCVReturnSuccess, let buffer = storage else {
-                    throw failure("Videopuffer erschöpft.")
+                    throw failure(L10n.text("Videopuffer erschöpft."))
                 }
                 CVPixelBufferLockBaseAddress(buffer,[])
                 let drawn: Bool = autoreleasepool {
@@ -53,17 +53,17 @@ enum ShowMovie {
                 }
                 CVPixelBufferUnlockBaseAddress(buffer,[])
                 guard drawn, adaptor.append(buffer,withPresentationTime:frames == 0 ? .zero : CMTime(seconds:elapsed,preferredTimescale:60000))
-                else { throw failure("Videobild konnte nicht geschrieben werden.") }
+                else { throw failure(L10n.text("Videobild konnte nicht geschrieben werden.")) }
                 frames += 1
                 progress(Int(elapsed))
             }
             try await Task.sleep(for:.milliseconds(33))
         }
-        guard frames>0 else { throw failure("Keine Videobilder empfangen.") }
+        guard frames>0 else { throw failure(L10n.text("Keine Videobilder empfangen.")) }
         writer.endSession(atSourceTime:CMTime(seconds:Double(seconds),preferredTimescale:60000))
         input.markAsFinished()
         await writer.finishWriting()
-        guard writer.status == .completed else { throw failure("MP4 konnte nicht abgeschlossen werden.") }
+        guard writer.status == .completed else { throw failure(L10n.text("MP4 konnte nicht abgeschlossen werden.")) }
         if manager.fileExists(atPath:destination.path) {
             _ = try manager.replaceItemAt(destination,withItemAt:temporary)
         } else { try manager.moveItem(at:temporary,to:destination) }
