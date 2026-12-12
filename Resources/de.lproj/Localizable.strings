@@ -359,3 +359,12 @@
 "Ungültige Medienzuordnung." = "Ungültige Medienzuordnung.";
 "Ungültiges Show-Paket." = "Ungültiges Show-Paket.";
 "LF1 hat den Upload nicht bestätigt (HTTP " = "LF1 hat den Upload nicht bestätigt (HTTP ";
+"Gerätemodell" = "Gerätemodell";
+"LFC-Adresse" = "LFC-Adresse";
+"Bitte eine gültige LFC-IPv4-Adresse eingeben." = "Bitte eine gültige LFC-IPv4-Adresse eingeben.";
+"Lade letzten LFC-Scan …" = "Lade letzten LFC-Scan …";
+"LFC-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen." = "LFC-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.";
+"LFC experimentell: Nur ein vorhandener Scan kann geladen werden." = "LFC experimentell: Nur ein vorhandener Scan kann geladen werden.";
+"Letzten Scan vom LFC holen" = "Letzten Scan vom LFC holen";
+"LF2/LF2+ noch nicht unterstützt. Vor jeder Nutzung das offizielle Sicherheitsupdate installieren." = "LF2/LF2+ noch nicht unterstützt. Vor jeder Nutzung das offizielle Sicherheitsupdate installieren.";
+"Sicherheitsupdate von Lightform" = "Sicherheitsupdate von Lightform";

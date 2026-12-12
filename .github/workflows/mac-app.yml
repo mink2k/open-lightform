@@ -37,6 +37,8 @@ jobs:
           "$RUNNER_TEMP/geometry-test"
       - name: Check German and English tool messages
         run: bash Tests/check-cli-language.sh
+      - name: Check read-only scan retrieval without a device
+        run: python3 Tests/test_lfc_scan.py
       - name: App für Apple Silicon und Intel bauen
         run: bash Mac-App-bauen.command
       - name: App prüfen und verpacken

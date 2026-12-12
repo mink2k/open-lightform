@@ -13,6 +13,10 @@ cc Tests/ScanGeometryTest.c -lm -o /tmp/olf-geometry-test
 
 [ScanGeometryTest.c](ScanGeometryTest.c) prüft bekannte Entfernungen und ungültige Messwerte. Bei Erfolg endet der Test mit Status 0.
 
+## LFC-Scanabruf ohne Gerät
+
+`python3 Tests/test_lfc_scan.py` prüft lokale Testdaten, HTTP-GET-Pfade, Abbruch bei ungültigen Daten und die getrennten LF1-/LFC-Aktionen. Es gibt keine Netzwerkverbindung zu einem Gerät.
+
 ## Effekte auf dem Mac
 
 ```sh

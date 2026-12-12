@@ -14,6 +14,8 @@
 | `disparity.png`, `invDisparity.png` | Relative Tiefeninformation für Auswahl und Effekte |
 | `mask.png`, `invMaskDistance.png` | Gerätemaske und Distanzinformation für die Kantenbearbeitung |
 
+`lfc-abrufen` lädt die gleichen sieben Dateien versuchsweise mit HTTP GET (ohne Weiterleitungen) in einen Ordner `LFC-Scan-…`. Der Befehl startet keinen Scan und ändert keine Show. [Hardware-Testanleitung](../../docs/HARDWARE.md)
+
 ## Veröffentlichung
 
 [publisher.py](publisher.py) verwendet FFmpeg und ffprobe. `pack` verpackt ein Video. `sequence` verarbeitet die Szenen, Wiederholungen und den Schleifenmodus. `send` prüft das Archiv und überträgt es an Port 7346. Nach der Bestätigung sendet der Kommandozeilenaufruf einen OSC-Play-Befehl an UDP-Port 8000.
