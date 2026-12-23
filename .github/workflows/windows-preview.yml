@@ -25,7 +25,7 @@ jobs:
       - name: Install build tools
         shell: pwsh
         run: |
-          python -m pip install "Pillow==13.0.0" "PyInstaller==6.17.0"
+          python -m pip install "Pillow==13.0.0" "PyInstaller==6.22.3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
             choco install ffmpeg --yes --no-progress
@@ -42,6 +42,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $folder = 'dist/Open-Lightform-Windows'
           Copy-Item LICENSE,Windows/README.md,Windows/README.en.md -Destination $folder
+          New-Item -ItemType Directory -Path "$folder/THIRD-PARTY" -Force | Out-Null
+          $pythonHome = python -c "import sys; print(sys.base_prefix)"
+          Copy-Item "$pythonHome/LICENSE.txt" "$folder/THIRD-PARTY/Python-LICENSE.txt" -ErrorAction Stop
+          $pillowLicense = python -c "import importlib.metadata as m; print(next(p.locate() for p in m.files('Pillow') if str(p).replace(chr(92), '/').endswith('/licenses/LICENSE')))"
+          Copy-Item $pillowLicense "$folder/THIRD-PARTY/Pillow-LICENSE.txt" -ErrorAction Stop
+          Copy-Item Windows/THIRD-PARTY.md -Destination "$folder/THIRD-PARTY"
           if (-not (Test-Path "$folder/Open-Lightform-Windows.exe")) { throw 'App executable missing' }
       - name: Smoke-launch the packaged app
         shell: pwsh

@@ -27,3 +27,7 @@ Ein separates Testprogramm für Windows 10/11 (64-bit, Intel/AMD). Es ist keine 
 Windows-Version, Effekt, Import/Export erfolgreich (ja/nein), genaue Fehlermeldung. Keine lokalen IP-Adressen, Seriennummern oder privaten Scans posten.
 
 Unabhängiges Projekt, nicht mit Lightform verbunden. MIT-Lizenz. Entwickelt mit Unterstützung von ChatGPT und Codex.
+
+## Für GitHub-Betreuende
+
+Der [Workflow Windows preview](../.github/workflows/windows-preview.yml) erstellt und prüft die ZIP auf einem Windows-Runner. Die Datei liegt danach unter **Actions → Windows preview → Lauf öffnen → Artifacts**. Der öffentliche Download gehört unter **Releases → Assets**, damit die Gruppe sich nicht bei GitHub anmelden muss. Einen neuen Build nur als Vorabversion veröffentlichen, solange die echte LF1-Wiedergabe noch nicht getestet ist.

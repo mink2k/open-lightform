@@ -27,3 +27,7 @@ A standalone preview for 64-bit Windows 10/11 (Intel/AMD), not a complete port o
 Please include your Windows version, the effect, whether import/export worked, and the exact error if any. Do not post local IP addresses, serial numbers or private scans.
 
 Independent project, not affiliated with Lightform. MIT licensed. Developed with help from ChatGPT and Codex.
+
+## For GitHub maintainers
+
+The [Windows preview workflow](../.github/workflows/windows-preview.yml) builds and tests the ZIP on a Windows runner. Find it in **Actions → Windows preview → run → Artifacts**. Use **Releases → Assets** for a public download that does not require testers to sign in. Keep the build marked as a prerelease while live LF1 playback remains unverified.
