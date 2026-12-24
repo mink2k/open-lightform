@@ -32,7 +32,7 @@ enum LF1Tools {
     }
     static func run(_ tool: String,_ arguments: [String]) async throws {
         guard let script = Bundle.main.url(forResource:tool,withExtension:"py",subdirectory:"LF1Tools") else {
-            throw error(L10n.format("LF1-Hilfsprogramm fehlt im App-Bundle: %@", tool))
+            throw error(L10n.deviceFormat("LF1-Hilfsprogramm fehlt im App-Bundle: %@", tool))
         }
         try await Task.detached(priority:.userInitiated) {
             let process = Process()
@@ -52,7 +52,7 @@ enum LF1Tools {
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
                 let output = String(decoding:data.suffix(2500),as:UTF8.self)
-                throw error(output.isEmpty ? L10n.format("LF1-Hilfsprogramm beendet: %@", String(process.terminationStatus)) : L10n.helperDiagnostic(output))
+                throw error(output.isEmpty ? L10n.deviceFormat("LF1-Hilfsprogramm beendet: %@", String(process.terminationStatus)) : L10n.helperDiagnostic(output))
             }
         }.value
     }

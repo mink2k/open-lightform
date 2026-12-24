@@ -30,7 +30,7 @@ final class DeviceModel: ObservableObject {
                 guard let self else { return }
                 switch state {
                 case .ready:
-                    self.status = L10n.text("TCP: LF1 erreichbar")
+                    self.status = L10n.device("TCP: LF1 erreichbar")
                     self.messages.insert(L10n.format("TCP-Verbindung zu %@:50051 erfolgreich", self.address), at: 0)
                 case .failed(let error): self.status = L10n.format("TCP-Fehler: %@", String(describing: error))
                 case .waiting(let error): self.status = L10n.format("TCP wartet: %@", String(describing: error))
@@ -230,7 +230,7 @@ final class MappingModel: ObservableObject {
     @Published var surfaces: [MappingSurface] = []
     @Published var selectedID: UUID?
     @Published var image: NSImage?
-    @Published var notice = L10n.text("Lokaler Editor – keine Übertragung zum LF1")
+    @Published var notice = L10n.device("Lokaler Editor – keine Übertragung zum LF1")
     @Published var showGrid = false
     @Published var showWarp = true
     @Published var media: [MediaAsset] = []
@@ -246,8 +246,15 @@ final class MappingModel: ObservableObject {
     private var liveSession: URLSession?
     private var liveControlProcess: Process?
     @Published var experimentalControl = true
-    @Published var uploadStatus = L10n.text("Noch keine LF1-Übertragung")
+    @Published var uploadStatus = L10n.device("Noch keine LF1-Übertragung")
     @Published var lf1Address = ""
+    @Published var deviceModel = LightformDevice.current {
+        didSet {
+            UserDefaults.standard.set(deviceModel.rawValue, forKey: LightformDevice.defaultsKey)
+            uploadStatus = L10n.device("Noch keine LF1-Übertragung")
+            notice = L10n.device("Lokaler Editor – keine Übertragung zum LF1")
+        }
+    }
 
     enum CalibrationStyle: String, CaseIterable, Identifiable {
         case grid = "Raster + Fadenkreuz"
@@ -296,7 +303,7 @@ final class MappingModel: ObservableObject {
     func performDeviceAction(_ action: DeviceAction) {
         guard !deviceUnavailable else { return }
         let host = lf1Address.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard IPv4Address(host) != nil else { notice = L10n.text("Bitte eine gültige LF1-IPv4-Adresse eingeben."); return }
+        guard IPv4Address(host) != nil else { notice = L10n.device("Bitte eine gültige LF1-IPv4-Adresse eingeben."); return }
         let timeline = sceneSnapshot()
         let seconds = timeline.reduce(0) { $0+$1.seconds*$1.repetitions }
         if action == .publish && !timeline.contains(where: { $0.surfaces.contains(where:{ $0.isVisible && $0.opacity > 0 }) }) {
@@ -305,9 +312,10 @@ final class MappingModel: ObservableObject {
         }
         if action != .fetch {
             let alert = NSAlert()
-            alert.messageText = action == .scan ? L10n.text("Szene mit der LF1-Kamera scannen?") : L10n.text("Show auf dem LF1 ersetzen und starten?")
+            alert.messageText = action == .scan ? L10n.device("Szene mit der LF1-Kamera scannen?") : L10n.device("Show auf dem LF1 ersetzen und starten?")
             alert.informativeText = action == .scan ? L10n.text("Der Projektor zeigt wechselnde Muster. Kamera und Szene bis zum Abschluss stillhalten.")
                 : L10n.format("Die aktuelle Projektion wird für %@ Sekunden aufgenommen und auf %@ veröffentlicht.", String(seconds), host)
+            alert.informativeText += deviceModel.warning
             alert.addButton(withTitle:action == .scan ? L10n.text("Scannen") : L10n.text("Veröffentlichen"))
             alert.addButton(withTitle:L10n.text("Abbrechen"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -337,9 +345,9 @@ final class MappingModel: ObservableObject {
                     try await LF1Tools.run("publisher",["sequence",dir.path,package.path,title,loopShow ? "loop" : "once"] + repeatCounts.map { String($0) })
                     notice = L10n.format("Übertrage Show an %@ …", host)
                     try await LF1Tools.run("publisher",["send",package.path,host])
-                    notice = L10n.text("LF1 bestätigt den Upload. Play wurde gesendet.")
+                    notice = L10n.device("LF1 bestätigt den Upload. Play wurde gesendet.")
                 } else {
-                    notice = action == .scan ? L10n.text("LF1 scannt und verarbeitet die Szene …") : L10n.text("Lade letzten LF1-Scan …")
+                    notice = action == .scan ? L10n.device("LF1 scannt und verarbeitet die Szene …") : L10n.device("Lade letzten LF1-Scan …")
                     try await LF1Tools.run("scan",[action == .scan ? "scannen" : "abrufen",host,dir.path])
                     let folders = try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)
                     guard let folder = folders.first(where: { $0.lastPathComponent.hasPrefix("LF1-Scan-") }) else {
@@ -367,7 +375,7 @@ final class MappingModel: ObservableObject {
         image = projector
         showBackground = true
         calibrationVisible = false
-        notice = L10n.text("LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
+        notice = L10n.device("LF1-Scan geladen. Auswahlwerkzeuge für eine neue Fläche öffnen.")
     }
 
     private var normalImage: NSImage?
@@ -696,14 +704,15 @@ final class MappingModel: ObservableObject {
             return
         }
         let confirmation = NSAlert()
-        confirmation.messageText = L10n.text("Bild an LF1 senden?")
+        confirmation.messageText = L10n.device("Bild an LF1 senden?")
         confirmation.informativeText = L10n.format("Ein einzelnes JPEG (1920 × 1080, %@ Bytes) wird an %@:7344 gesendet. Dies kann die aktuelle Projektion verändern.", String(jpeg.count), lf1Address)
+        confirmation.informativeText += deviceModel.warning
         confirmation.alertStyle = .warning
         confirmation.addButton(withTitle: L10n.text("Jetzt projizieren"))
         confirmation.addButton(withTitle: L10n.text("Abbrechen"))
         guard confirmation.runModal() == .alertFirstButtonReturn else { return }
         isUploading = true
-        uploadStatus = L10n.text("Übertrage JPEG an LF1 …")
+        uploadStatus = L10n.device("Übertrage JPEG an LF1 …")
         Task { @MainActor in
             defer { isUploading = false }
             var request = URLRequest(url: url)
@@ -720,10 +729,10 @@ final class MappingModel: ObservableObject {
                 }
                 let responseText = String(data: data, encoding: .utf8) ?? ""
                 if (200..<300).contains(http.statusCode) {
-                    uploadStatus = L10n.format("LF1 hat das Bild angenommen (HTTP %@)", String(http.statusCode))
+                    uploadStatus = L10n.deviceFormat("LF1 hat das Bild angenommen (HTTP %@)", String(http.statusCode))
                     if !responseText.isEmpty { uploadStatus += ": " + String(responseText.prefix(120)) }
                 } else {
-                    uploadStatus = L10n.format("LF1 meldet HTTP %@: %@", String(http.statusCode), String(responseText.prefix(160)))
+                    uploadStatus = L10n.deviceFormat("LF1 meldet HTTP %@: %@", String(http.statusCode), String(responseText.prefix(160)))
                 }
             } catch {
                 uploadStatus = L10n.format("Übertragung fehlgeschlagen: %@", error.localizedDescription)
@@ -734,7 +743,7 @@ final class MappingModel: ObservableObject {
     private func startExperimentalLF1Control() {
         guard experimentalControl else { return }
         guard let helper = Bundle.main.url(forResource: "lf1_live_control", withExtension: "py") else {
-            uploadStatus = L10n.text("LF1-Steuerung fehlt im App-Bundle")
+            uploadStatus = L10n.device("LF1-Steuerung fehlt im App-Bundle")
             return
         }
         let process = Process()
@@ -755,7 +764,7 @@ final class MappingModel: ObservableObject {
             try process.run()
             liveControlProcess = process
         } catch {
-            uploadStatus = L10n.format("LF1-gRPC-Steuerung: %@", error.localizedDescription)
+            uploadStatus = L10n.deviceFormat("LF1-gRPC-Steuerung: %@", error.localizedDescription)
         }
     }
 
@@ -781,8 +790,9 @@ final class MappingModel: ObservableObject {
         }
 
         let confirmation = NSAlert()
-        confirmation.messageText = L10n.text("LF1-Livebild starten?")
+        confirmation.messageText = L10n.device("LF1-Livebild starten?")
         confirmation.informativeText = L10n.text("Bis zu 8 JPEG-Bilder/Sekunde. Optional bleibt eine experimentelle gRPC-Sitzung offen. Die fehleranfälligen 150-ms-Testbefehle aus Version 1.2 wurden entfernt; die Live-Aktivierung ist weiterhin nicht verifiziert. Creator vorher vollständig beenden.")
+        confirmation.informativeText += deviceModel.warning
         confirmation.alertStyle = .warning
         confirmation.addButton(withTitle: L10n.text("Live starten"))
         confirmation.addButton(withTitle: L10n.text("Abbrechen"))
@@ -825,7 +835,7 @@ final class MappingModel: ObservableObject {
                     guard !Task.isCancelled else { break }
                     guard let http = response as? HTTPURLResponse,
                           (200..<300).contains(http.statusCode) else {
-                        self.uploadStatus = L10n.text("Live gestoppt: LF1 antwortet nicht mit HTTP 2xx")
+                        self.uploadStatus = L10n.device("Live gestoppt: LF1 antwortet nicht mit HTTP 2xx")
                         break
                     }
                     self.liveFrameCount += 1
@@ -874,7 +884,7 @@ final class MappingModel: ObservableObject {
             window.makeKeyAndOrderFront(nil)
             projectionWindow = window
         }
-        notice = L10n.text("Projektionsvorschau aktualisiert. Fenster auf zweiten Bildschirm ziehen; keine LF1-Übertragung.")
+        notice = L10n.device("Projektionsvorschau aktualisiert. Fenster auf zweiten Bildschirm ziehen; keine LF1-Übertragung.")
     }
 
     // Zusammengesetzte Projektionsausgabe: sichtbare Bildflächen in Ebenenreihenfolge.
@@ -1146,7 +1156,7 @@ struct MappingEditorView: View {
         .sheet(isPresented: $devicePanel) {
             VStack {
                 TabView {
-                    DeviceStatusView(device: device).tabItem { Text(L10n.text("LF1-Gerät")) }
+                    DeviceStatusView(device: device).tabItem { Text(L10n.device("LF1-Gerät")) }
                     LF1ProtocolAnalysisView().tabItem { Text(L10n.text("Protokollanalyse")) }
                 }
                 Button(L10n.text("Schließen")) { devicePanel = false }.keyboardShortcut(.cancelAction)
@@ -1171,7 +1181,7 @@ struct MappingEditorView: View {
                 Button(L10n.text("Bilder und Videos importieren …")) { mapping.addMedia() }
             }.fixedSize()
             Menu(L10n.text("Ausgabe")) {
-                Button(L10n.text("Einzelbild an LF1 senden")) { mapping.uploadToLF1() }
+                Button(L10n.device("Einzelbild an LF1 senden")) { mapping.uploadToLF1() }
                     .disabled(mapping.isUploading || mapping.isLiveStreaming)
                 Toggle(L10n.text("gRPC-Sitzung"), isOn: $mapping.experimentalControl)
                 Button(mapping.isLiveStreaming ? L10n.text("Live stoppen") : L10n.text("Live starten (8 fps)")) {
@@ -1312,14 +1322,17 @@ struct MappingEditorView: View {
     }
 
     @ViewBuilder private var projectControls: some View {
-        Text("LIGHTFORM LF1").font(.caption.bold()).tracking(1.4)
-        TextField(L10n.text("LF1-Adresse"), text: $mapping.lf1Address)
+        Text("LIGHTFORM " + mapping.deviceModel.rawValue).font(.caption.bold()).tracking(1.4)
+        Picker(L10n.text("Gerätemodell"), selection: $mapping.deviceModel) {
+            ForEach(LightformDevice.allCases) { Text($0.rawValue).tag($0) }
+        }.controlSize(.small).disabled(mapping.deviceUnavailable)
+        TextField(L10n.device("LF1-Adresse"), text: $mapping.lf1Address)
         Button { mapping.performDeviceAction(.scan) } label: {
             Label(L10n.text("Neuer Scan"), systemImage: "viewfinder").frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
         Menu(L10n.text("Weitere Scans")) {
-            Button(L10n.text("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
-            Button(L10n.text("LF1-Scanordner öffnen …")) { mapping.importDeviceScan() }.disabled(mapping.scanning)
+            Button(L10n.device("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
+            Button(L10n.device("LF1-Scanordner öffnen …")) { mapping.importDeviceScan() }.disabled(mapping.scanning)
             Button(mapping.scanning ? L10n.text("Mac-Scan abbrechen") : L10n.text("Mit Mac-Kamera scannen")) { mapping.toggleScan() }
         }
         Divider()
@@ -1444,7 +1457,7 @@ struct MappingEditorView: View {
             }
             .labelsHidden()
             if mapping.media.contains(where: { $0.kind == .video }) {
-                Text(L10n.text("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife."))
+                Text(L10n.device("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife."))
                     .font(.caption2).foregroundStyle(.secondary)
             }
             HStack {
@@ -1470,12 +1483,12 @@ struct DeviceStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(L10n.text("Lightform LF1 · Diagnose")).font(.title2.bold())
+                Text(L10n.device("Lightform LF1 · Diagnose")).font(.title2.bold())
                 Spacer()
                 Text(L10n.text("Nur lesend")).foregroundStyle(.secondary)
             }
             HStack {
-                Text(L10n.text("LF1-IP"))
+                Text(L10n.device("LF1-IP"))
                 TextField(L10n.text("IP-Adresse"), text: $device.address).frame(width: 190)
                 Text("Port 50051").foregroundStyle(.secondary)
                 Spacer()
@@ -1523,9 +1536,9 @@ struct LF1ProtocolAnalysisView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(L10n.text("LF1-Protokollanalyse")).font(.title2.bold())
+                Text(L10n.device("LF1-Protokollanalyse")).font(.title2.bold())
                 Spacer()
-                Text(L10n.text("Offline · keine Befehle an den LF1"))
+                Text(L10n.device("Offline · keine Befehle an den LF1"))
                     .foregroundStyle(.secondary)
             }
             GroupBox(L10n.text("Gesicherte Erkenntnisse")) {
