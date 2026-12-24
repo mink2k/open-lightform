@@ -24,9 +24,15 @@ enum LF1Tools {
     static func error(_ text: String) -> NSError {
         NSError(domain:"OpenLight.LF1",code:1,userInfo:[NSLocalizedDescriptionKey:text])
     }
+    // Homebrew liegt auf Apple Silicon und Intel an verschiedenen Orten.
+    static var pythonURL: URL {
+        let paths = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+        let found = paths.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return URL(fileURLWithPath: found ?? "/usr/bin/python3")
+    }
     static func run(_ tool: String,_ arguments: [String]) async throws {
         guard let script = Bundle.main.url(forResource:tool,withExtension:"py",subdirectory:"LF1Tools") else {
-            throw error(L10n.format("LF1-Hilfsprogramm fehlt im App-Bundle: %@", tool))
+            throw error(L10n.deviceFormat("LF1-Hilfsprogramm fehlt im App-Bundle: %@", tool))
         }
         try await Task.detached(priority:.userInitiated) {
             let process = Process()
@@ -46,7 +52,7 @@ enum LF1Tools {
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
                 let output = String(decoding:data.suffix(2500),as:UTF8.self)
-                throw error(output.isEmpty ? L10n.format("LF1-Hilfsprogramm beendet: %@", String(process.terminationStatus)) : L10n.helperDiagnostic(output))
+                throw error(output.isEmpty ? L10n.deviceFormat("LF1-Hilfsprogramm beendet: %@", String(process.terminationStatus)) : L10n.helperDiagnostic(output))
             }
         }.value
     }

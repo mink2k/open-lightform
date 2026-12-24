@@ -4,9 +4,9 @@
 
 Ein unabhängiger macOS-Editor für Projection Mapping mit dem Lightform LF1. Mit dem LF1 den Raum scannen, auf dem Scan Flächen maskieren und eine animierte Szenenfolge für die Wiedergabe auf dem Gerät veröffentlichen. 
 
-Zu dem Umstand das die original Software nicht weiter entwickelt wird, kommt hinzu das sich mit der fortlaufenden Entwicklung der Grafikengine wieder viel getan hat. deswegen ist diese Version auf die Apple silicon (M-Prozessoren) und Apples Grafikengine Metal optimiert. Ihr werdet die Unterschiede merken. Der openSource Lightform Creator rendert die Videos deutlich schneller.
+Zu dem Umstand das die original Software nicht weiter entwickelt wird, kommt hinzu das sich mit der fortlaufenden Entwicklung der Grafikengine wieder viel getan hat. Deswegen ist diese Version auf die Apple silicon (M-Prozessoren) und Apples Grafikengine Metal optimiert. Ihr werdet die Unterschiede merken. Der openSource Lightform Creator rendert die Videos deutlich schneller.
 
-Nach dem rendern wird Aktuell nur ein Video, welches in Schleife läuft, auf den LF übertragen. Szenenplay gibt. es aktuell nicht, wird von meiner Seite auch nicht benötigt.
+Nach dem rendern wird Aktuell nur ein Video, welches in Schleife läuft, auf den LF übertragen. Szenenplay gibt es aktuell nicht, wird von meiner Seite auch nicht benötigt.
 
 Wenn ihr dies für ein anderes Lightform Gerät nutzen möchtet, schaut euch meinen Workflow bei GPT an. Über diesen und in Verbindung mit Wireshark ist es total einfach die Verbindung mit anderen LF Geräten herzustellen.
 
@@ -21,6 +21,10 @@ Wenn unter **Releases** ein Download namens **Open-Lightform-Mac.zip** verfügba
 Open Lightform folgt der bevorzugten macOS-App-Sprache. Eigene Namen in bestehenden Projekten bleiben unverändert.
 
 Für die Gerätefunktionen gelten die [zusätzlichen Voraussetzungen](#gerätefunktionen). Xcode mit Metal-Compiler ist für den lokalen Build und für den [optionalen Import von Creator-Effekten](Tools/README.md) erforderlich. Wer die App nur nutzen möchte, kann den Abschnitt zum lokalen Build überspringen.
+
+## Andere Lightform-Geräte
+
+Rechts unter **Gerätemodell** lassen sich LF2, LF2+ und LFC wählen. Die App spricht sie über dieselben Schnittstellen wie den LF1 an. Das ist eine Annahme und noch nicht am Gerät getestet. [probe_device.py](Tools/probe_device.py) prüft nur lesend, was ein Gerät anbietet. LF2 und LF2+ vorher auf Firmware 2.4.1 aktualisieren.
 
 ## Die erste Fläche anlegen
 

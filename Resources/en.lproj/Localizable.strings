@@ -359,3 +359,6 @@
 "Ungültige Medienzuordnung." = "Invalid media mapping.";
 "Ungültiges Show-Paket." = "Invalid show package.";
 "LF1 hat den Upload nicht bestätigt (HTTP " = "The LF1 did not confirm the upload (HTTP ";
+"Gerätemodell" = "Device model";
+"Die Unterstützung für %@ ist noch nicht am Gerät getestet." = "Support for %@ has not been tested on a device yet.";
+"Vorher Firmware 2.4.1 installieren (Sicherheitsrückruf des Herstellers)." = "Install firmware 2.4.1 first (manufacturer safety recall).";

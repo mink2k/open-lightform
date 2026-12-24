@@ -18,6 +18,10 @@ Open Lightform follows your preferred macOS app language. Existing custom names 
 
 The [device features](#device-features) have additional requirements. Xcode with the Metal compiler is needed to build the app locally or [optionally import Creator effects](Tools/README.en.md). Skip the build instructions if you only want to use the app.
 
+## Other Lightform devices
+
+LF2, LF2+ and LFC can be selected under **Device model** on the right. The app talks to them through the same interfaces as the LF1. This is an assumption and has not been tested on a device. [probe_device.py](Tools/probe_device.py) checks, read-only, what a device offers. Update LF2 and LF2+ to firmware 2.4.1 first.
+
 ## Create your first surface
 
 1. Open the app and add a rectangle via **Surface** (German: **Fläche**).

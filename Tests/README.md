@@ -33,6 +33,14 @@ unzip -p "$work/test.zip" manifest.json
 
 Erwartet wird ein intaktes Archiv mit einer wiederholten Videofolie, etwa zwei Sekunden Laufzeit und `looping` auf `true`. Für jeden Durchlauf ein neues temporäres Verzeichnis verwenden.
 
+## Automatischer Pakettest
+
+```sh
+python3 Tests/test_publisher.py
+```
+
+Prüft Reihenfolge, Durchläufe und Laufzeiten für `once` und `loop` sowie den Abbruch bei einem fehlenden Clip.
+
 ## Manuelle Abnahme
 
 - Eine Fläche mit Aussparung erstellen, als Gesamt-PNG exportieren und die Aussparung auf deckendes Schwarz prüfen.

@@ -33,6 +33,14 @@ unzip -p "$work/test.zip" manifest.json
 
 Expect a valid archive with a repeated video slide, approximately two seconds of playback, and `looping` set to `true`. Use a new temporary directory for every run.
 
+## Automated package test
+
+```sh
+python3 Tests/test_publisher.py
+```
+
+Checks order, repetitions and durations for `once` and `loop`, and that a missing clip leaves no archive.
+
 ## Manual checks
 
 - Make a surface with a cutout, export a full PNG, and check that the cutout is opaque black.

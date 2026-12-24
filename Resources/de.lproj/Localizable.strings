@@ -359,3 +359,6 @@
 "Ungültige Medienzuordnung." = "Ungültige Medienzuordnung.";
 "Ungültiges Show-Paket." = "Ungültiges Show-Paket.";
 "LF1 hat den Upload nicht bestätigt (HTTP " = "LF1 hat den Upload nicht bestätigt (HTTP ";
+"Gerätemodell" = "Gerätemodell";
+"Die Unterstützung für %@ ist noch nicht am Gerät getestet." = "Die Unterstützung für %@ ist noch nicht am Gerät getestet.";
+"Vorher Firmware 2.4.1 installieren (Sicherheitsrückruf des Herstellers)." = "Vorher Firmware 2.4.1 installieren (Sicherheitsrückruf des Herstellers).";

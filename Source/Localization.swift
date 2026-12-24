@@ -43,3 +43,33 @@ extension L10n {
         }.joined(separator: "\n")
     }
 }
+
+/// LF2, LF2+ und LFC nutzen nach Annahme dieselben Schnittstellen wie der LF1.
+/// Am Gerät geprüft ist das nur für den LF1.
+enum LightformDevice: String, CaseIterable, Identifiable {
+    case lf1 = "LF1", lf2 = "LF2", lf2Plus = "LF2+", lfc = "LFC"
+    static let defaultsKey = "lightformDevice"
+    var id: String { rawValue }
+    static var current: LightformDevice {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .lf1
+    }
+    /// Zusatz für Rückfragen, bevor etwas an das Gerät gesendet wird.
+    var warning: String {
+        guard self != .lf1 else { return "" }
+        var text = "\n\n" + L10n.deviceFormat("Die Unterstützung für %@ ist noch nicht am Gerät getestet.", rawValue)
+        if self == .lf2 || self == .lf2Plus {
+            text += "\n" + L10n.text("Vorher Firmware 2.4.1 installieren (Sicherheitsrückruf des Herstellers).")
+        }
+        return text
+    }
+}
+
+extension L10n {
+    /// Ersetzt in Gerätetexten "LF1" durch das gewählte Modell.
+    static func device(_ key: String) -> String {
+        text(key).replacingOccurrences(of: "LF1", with: LightformDevice.current.rawValue)
+    }
+    static func deviceFormat(_ key: String, _ values: String...) -> String {
+        String(format: device(key), arguments: values.map { $0 as CVarArg })
+    }
+}
