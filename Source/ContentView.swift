@@ -1468,35 +1468,41 @@ struct MappingEditorView: View {
 
     @ViewBuilder private var surfaceControls: some View {
         if let id = mapping.selectedID,
-           let index = mapping.surfaces.firstIndex(where: {$0.id == id}) {
+           let current = mapping.surfaces.first(where: {$0.id == id}) {
+            // Zugriff über die ID: SwiftUI liest Bindings auch noch, nachdem die Fläche gelöscht wurde.
+            let item = Binding<MappingSurface>(
+                get: { mapping.surfaces.first(where: {$0.id == id}) ?? current },
+                set: { value in
+                    if let i = mapping.surfaces.firstIndex(where: {$0.id == id}) { mapping.surfaces[i] = value }
+                })
             Divider()
             Text(L10n.text("FLÄCHE")).font(.caption.bold()).tracking(1.4)
-            TextField(L10n.text("Name"), text: $mapping.surfaces[index].name)
-            Toggle(L10n.text("Fläche sichtbar"), isOn: Binding(get: { mapping.surfaces[index].isVisible },
-                set: { mapping.checkpoint(); mapping.surfaces[index].isVisible = $0 }))
+            TextField(L10n.text("Name"), text: item.name)
+            Toggle(L10n.text("Fläche sichtbar"), isOn: Binding(get: { item.wrappedValue.isVisible },
+                set: { mapping.checkpoint(); item.wrappedValue.isVisible = $0 }))
             HStack {
                 Text(L10n.text("Deckkraft"))
-                Slider(value: $mapping.surfaces[index].opacity, in: 0...1, onEditingChanged: checkpointOnDrag)
+                Slider(value: item.opacity, in: 0...1, onEditingChanged: checkpointOnDrag)
             }
-            if mapping.surfaces[index].maskPNG != nil {
+            if item.wrappedValue.maskPNG != nil {
                 Button(L10n.text("Maske bearbeiten")) { editingMask = true }
                     .sheet(isPresented: $editingMask) {
-                        SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: mapping.surfaces[index].maskPNG) { png in
+                        SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: item.wrappedValue.maskPNG) { png in
                             mapping.checkpoint()
-                            mapping.surfaces[index].maskPNG = png
+                            item.wrappedValue.maskPNG = png
                         }
                     }
             }
-            Picker(L10n.text("Mischmodus"), selection: Binding(get: { mapping.surfaces[index].blend ?? "Normal" },
-                set: { mapping.checkpoint(); mapping.surfaces[index].blend = $0 })) {
+            Picker(L10n.text("Mischmodus"), selection: Binding(get: { item.wrappedValue.blend ?? "Normal" },
+                set: { mapping.checkpoint(); item.wrappedValue.blend = $0 })) {
                 ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text(L10n.text($0)).tag($0) }
             }
             Picker(L10n.text("Effekt"), selection: Binding<Int>(
-                get: { mapping.surfaces[index].effect ?? -1 },
+                get: { item.wrappedValue.effect ?? -1 },
                 set: { value in
                     mapping.checkpoint()
-                    mapping.surfaces[index].originalSettings = nil
-                    mapping.surfaces[index].effect = value < 0 ? nil : value
+                    item.wrappedValue.originalSettings = nil
+                    item.wrappedValue.effect = value < 0 ? nil : value
                 }
             )) {
                 Text(L10n.text("Medienquelle")).tag(-1)
@@ -1520,24 +1526,24 @@ struct MappingEditorView: View {
                     ForEach(Array(13...15) + Array(32...35), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
                 }
             }
-            if mapping.surfaces[index].effect != nil {
+            if item.wrappedValue.effect != nil {
                 Text(L10n.text("Audio-Stärke")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].audioStrength ?? 0 },
-                    set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1, onEditingChanged: checkpointOnDrag)
+                Slider(value: Binding(get: { item.wrappedValue.audioStrength ?? 0 },
+                    set: { item.wrappedValue.audioStrength = $0 }), in: 0...1, onEditingChanged: checkpointOnDrag)
                 Text(L10n.text("Geschwindigkeit")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].speed ?? 1 },
-                    set: { mapping.surfaces[index].speed = $0 }), in: 0...4, onEditingChanged: checkpointOnDrag)
-                if let def = OriginalDefinition.all.first(where: { $0.id == mapping.surfaces[index].effect }) {
-                    OriginalControls(definition:def,settings:$mapping.surfaces[index].originalSettings)
+                Slider(value: Binding(get: { item.wrappedValue.speed ?? 1 },
+                    set: { item.wrappedValue.speed = $0 }), in: 0...4, onEditingChanged: checkpointOnDrag)
+                if let def = OriginalDefinition.all.first(where: { $0.id == item.wrappedValue.effect }) {
+                    OriginalControls(definition:def,settings:item.originalSettings)
                 } else {
                 Text(L10n.text("Mustergröße / Frequenz")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].scale ?? 1 },
-                    set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4, onEditingChanged: checkpointOnDrag)
+                Slider(value: Binding(get: { item.wrappedValue.scale ?? 1 },
+                    set: { item.wrappedValue.scale = $0 }), in: 0.25...4, onEditingChanged: checkpointOnDrag)
                 }
             }
             Text(L10n.text("Bildquelle")).font(.caption.bold())
             Picker(L10n.text("Bildquelle"), selection: Binding<String>(
-                get: { mapping.surfaces[index].mediaID?.uuidString ?? (mapping.surfaces[index].usesScanImage == true ? "scan" : "none") },
+                get: { item.wrappedValue.mediaID?.uuidString ?? (item.wrappedValue.usesScanImage == true ? "scan" : "none") },
                 set: { mapping.assignMedia($0) }
             )) {
                 Text(L10n.text("Keine Quelle")).tag("none")
@@ -1884,13 +1890,16 @@ private struct SceneStrip: View {
                 }
             }
             HStack {
-                TextField(L10n.text("Szenenname"),text:$mapping.scenes[mapping.activeIndex].name).frame(minWidth: 70, maxWidth: 165)
+                TextField(L10n.text("Szenenname"),text:Binding(
+                    get: { mapping.scenes[mapping.activeIndex].name },
+                    set: { mapping.scenes[mapping.activeIndex].name = $0 })).frame(minWidth: 70, maxWidth: 165)
                 let seconds = mapping.movieSeconds
                 let repetitions = mapping.scenes[mapping.activeIndex].repetitions
                 Stepper(L10n.format(seconds == 1 ? "%@ Sekunde" : "%@ Sekunden", String(seconds)),
                         value: $mapping.movieSeconds, in: 1...300)
                 Stepper(L10n.format(repetitions == 1 ? "%@ Durchlauf" : "%@ Durchläufe", String(repetitions)),
-                        value: $mapping.scenes[mapping.activeIndex].repetitions, in: 1...32)
+                        value: Binding(get: { mapping.scenes[mapping.activeIndex].repetitions },
+                                       set: { mapping.scenes[mapping.activeIndex].repetitions = $0 }), in: 1...32)
                 Spacer()
             }.controlSize(.small)
         }.padding(12).background(Color(white: 0.105))
