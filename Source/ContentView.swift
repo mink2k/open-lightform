@@ -48,7 +48,7 @@ final class DeviceModel: ObservableObject {
             return
         }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+        p.executableURL = LF1Tools.pythonURL
         p.arguments = ["-u", helper.path, address]
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -209,7 +209,8 @@ final class MappingModel: ObservableObject {
     func addScene(copy:Bool) {
         scenes = sceneSnapshot()
         let new = ShowScene(name:copy ? L10n.format("%@ Kopie", scenes[activeIndex].name) : L10n.format("Szene %@", String(scenes.count+1)),
-                            surfaces:copy ? surfaces : [],seconds:movieSeconds)
+                            surfaces:copy ? surfaces : [],seconds:movieSeconds,
+                            repetitions:copy ? scenes[activeIndex].repetitions : 1)
         scenes.insert(new,at:activeIndex+1)
         activate(activeIndex+1)
     }
@@ -737,7 +738,7 @@ final class MappingModel: ObservableObject {
             return
         }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+        process.executableURL = LF1Tools.pythonURL
         process.arguments = ["-u", helper.path, lf1Address]
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -1356,16 +1357,22 @@ struct MappingEditorView: View {
         Toggle(L10n.text("Raster anzeigen"), isOn: $mapping.showGrid)
     }
 
+    // Ein Undo-Schritt je Reglerbewegung, gesichert beim Anfassen.
+    private func checkpointOnDrag(_ editing: Bool) {
+        if editing { mapping.checkpoint() }
+    }
+
     @ViewBuilder private var surfaceControls: some View {
         if let id = mapping.selectedID,
            let index = mapping.surfaces.firstIndex(where: {$0.id == id}) {
             Divider()
             Text(L10n.text("FLÄCHE")).font(.caption.bold()).tracking(1.4)
             TextField(L10n.text("Name"), text: $mapping.surfaces[index].name)
-            Toggle(L10n.text("Fläche sichtbar"), isOn: $mapping.surfaces[index].isVisible)
+            Toggle(L10n.text("Fläche sichtbar"), isOn: Binding(get: { mapping.surfaces[index].isVisible },
+                set: { mapping.checkpoint(); mapping.surfaces[index].isVisible = $0 }))
             HStack {
                 Text(L10n.text("Deckkraft"))
-                Slider(value: $mapping.surfaces[index].opacity, in: 0...1)
+                Slider(value: $mapping.surfaces[index].opacity, in: 0...1, onEditingChanged: checkpointOnDrag)
             }
             if mapping.surfaces[index].maskPNG != nil {
                 Button(L10n.text("Maske bearbeiten")) { editingMask = true }
@@ -1412,16 +1419,16 @@ struct MappingEditorView: View {
             if mapping.surfaces[index].effect != nil {
                 Text(L10n.text("Audio-Stärke")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].audioStrength ?? 0 },
-                    set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1)
+                    set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1, onEditingChanged: checkpointOnDrag)
                 Text(L10n.text("Geschwindigkeit")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].speed ?? 1 },
-                    set: { mapping.surfaces[index].speed = $0 }), in: 0...4)
+                    set: { mapping.surfaces[index].speed = $0 }), in: 0...4, onEditingChanged: checkpointOnDrag)
                 if let def = OriginalDefinition.all.first(where: { $0.id == mapping.surfaces[index].effect }) {
                     OriginalControls(definition:def,settings:$mapping.surfaces[index].originalSettings)
                 } else {
                 Text(L10n.text("Mustergröße / Frequenz")).font(.caption)
                 Slider(value: Binding(get: { mapping.surfaces[index].scale ?? 1 },
-                    set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4)
+                    set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4, onEditingChanged: checkpointOnDrag)
                 }
             }
             Text(L10n.text("Bildquelle")).font(.caption.bold())
@@ -1566,7 +1573,7 @@ struct LF1ProtocolAnalysisView: View {
         let scriptPath = script.path
         Task.detached {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
+            p.executableURL = LF1Tools.pythonURL
             p.arguments = [scriptPath, path]
             let output = Pipe()
             p.standardOutput = output
