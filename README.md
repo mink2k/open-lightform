@@ -22,6 +22,10 @@ Open Lightform folgt der bevorzugten macOS-App-Sprache. Eigene Namen in bestehen
 
 Für die Gerätefunktionen gelten die [zusätzlichen Voraussetzungen](#gerätefunktionen). Xcode mit Metal-Compiler ist für den lokalen Build und für den [optionalen Import von Creator-Effekten](Tools/README.md) erforderlich. Wer die App nur nutzen möchte, kann den Abschnitt zum lokalen Build überspringen.
 
+## Mit dem Fadenkreuz nachzeichnen
+
+**Vorschau** öffnen, das Fenster auf den Projektor ziehen und oben **Linien** einschalten. Klicks in der Arbeitsfläche setzen Punkte. Eingabetaste: neue Linie, Rücktaste: Punkt zurück, Esc: beenden. **Als Fläche** macht aus dem letzten Linienzug ab drei Punkten eine Maske. Hilfslinien werden nicht gespeichert und erscheinen nicht in Exporten oder veröffentlichten Shows.
+
 ## Andere Lightform-Geräte
 
 Rechts unter **Gerätemodell** lassen sich LF2, LF2+ und LFC wählen. Die App spricht sie über dieselben Schnittstellen wie den LF1 an. Das ist eine Annahme und noch nicht am Gerät getestet. [probe_device.py](Tools/probe_device.py) prüft nur lesend, was ein Gerät anbietet. LF2 und LF2+ vorher auf Firmware 2.4.1 aktualisieren.

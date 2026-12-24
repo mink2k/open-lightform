@@ -18,6 +18,10 @@ Open Lightform follows your preferred macOS app language. Existing custom names 
 
 The [device features](#device-features) have additional requirements. Xcode with the Metal compiler is needed to build the app locally or [optionally import Creator effects](Tools/README.en.md). Skip the build instructions if you only want to use the app.
 
+## Tracing with the crosshair
+
+Open **Preview**, drag the window to the projector and switch on **Lines** at the top. Clicks on the canvas set points. Return: new line, Delete: remove point, Esc: finish. **Make surface** turns the last chain of three or more points into a mask. Guide lines are not saved and do not appear in exports or published shows.
+
 ## Other Lightform devices
 
 LF2, LF2+ and LFC can be selected under **Device model** on the right. The app talks to them through the same interfaces as the LF1. This is an assumption and has not been tested on a device. [probe_device.py](Tools/probe_device.py) checks, read-only, what a device offers. Update LF2 and LF2+ to firmware 2.4.1 first.
