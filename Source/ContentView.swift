@@ -232,6 +232,10 @@ final class MappingModel: ObservableObject {
     @Published var image: NSImage?
     @Published var notice = L10n.device("Lokaler Editor – keine Übertragung zum LF1")
     @Published var showGrid = false
+    // Hilfslinien zum Nachzeichnen realer Kanten. Sie werden nicht im Projekt gespeichert.
+    @Published var guideMode = false { didSet { if !guideMode { guideCursor = nil } } }
+    @Published var guideLines: [[MappingPoint]] = []
+    @Published var guideCursor: MappingPoint?
     @Published var showWarp = true
     @Published var media: [MediaAsset] = []
     @Published var selectedMediaID: UUID?
@@ -451,6 +455,63 @@ final class MappingModel: ObservableObject {
         }
     }
 
+    func addGuidePoint(_ point: MappingPoint) {
+        if guideLines.isEmpty { guideLines = [[]] }
+        guideLines[guideLines.count - 1].append(point)
+    }
+    func newGuideLine() {
+        if guideLines.last?.isEmpty == false { guideLines.append([]) }
+    }
+    func removeGuidePoint() {
+        while guideLines.last?.isEmpty == true { guideLines.removeLast() }
+        guard !guideLines.isEmpty else { return }
+        guideLines[guideLines.count - 1].removeLast()
+        if guideLines.last?.isEmpty == true { guideLines.removeLast() }
+    }
+    var guideShape: [MappingPoint]? {
+        guideLines.last(where: { !$0.isEmpty }).flatMap { $0.count >= 3 ? $0 : nil }
+    }
+    // Schliesst den letzten Linienzug und legt ihn als maskierte Fläche an.
+    func addSurfaceFromGuide() {
+        guard let points = guideShape,
+              let context = CGContext(data: nil, width: 1920, height: 1080, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addLines(between: points.map { CGPoint(x: $0.x * 1920, y: (1 - $0.y) * 1080) })
+        context.closePath()
+        context.fillPath()
+        guard let image = context.makeImage(),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+        addMask(png)
+        guideMode = false
+        guideLines = []
+    }
+
+    // Nur für das Livebild: Aufnahmen, Exporte und veröffentlichte Shows bleiben ohne Hilfslinien.
+    private func addingGuides(to frame: NSImage) -> NSImage {
+        guard guideMode, let base = frame.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let context = CGContext(data: nil, width: 1920, height: 1080, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return frame }
+        context.draw(base, in: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        func pixel(_ p: MappingPoint) -> CGPoint { CGPoint(x: p.x * 1920, y: (1 - p.y) * 1080) }
+        context.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.setLineWidth(3)
+        for line in guideLines where !line.isEmpty { context.addLines(between: line.map(pixel)) }
+        context.strokePath()
+        if let cursor = guideCursor {
+            let c = pixel(cursor)
+            context.setStrokeColor(red: 1, green: 0.9, blue: 0, alpha: 1)
+            context.setLineWidth(2)
+            context.strokeLineSegments(between: [CGPoint(x: 0, y: c.y), CGPoint(x: 1920, y: c.y),
+                                                 CGPoint(x: c.x, y: 0), CGPoint(x: c.x, y: 1080)])
+            if let last = guideLines.last?.last { context.strokeLineSegments(between: [pixel(last), c]) }
+        }
+        guard let result = context.makeImage() else { return frame }
+        return NSImage(cgImage: result, size: NSSize(width: 1920, height: 1080))
+    }
+
     func addMask(_ png: Data) {
         checkpoint()
         var surface = MappingSurface.make(surfaces.count + 1)
@@ -665,6 +726,8 @@ final class MappingModel: ObservableObject {
             image = project.imagePNG.flatMap(NSImage.init(data:))
             showBackground = surfaces.isEmpty
             calibrationVisible = false
+            guideLines = []
+            guideMode = false
             media = project.media ?? []
             selectedID = nil
             undoStack = []
@@ -819,7 +882,7 @@ final class MappingModel: ObservableObject {
             while !Task.isCancelled {
                 let started = ContinuousClock.now
                 let size = CGSize(width: 1920, height: 1080)
-                let frame = self.compositeImageAtFullHD() ?? NSImage(size: size)
+                let frame = self.addingGuides(to: self.compositeImageAtFullHD() ?? NSImage(size: size))
                 guard let jpeg = LF1JPEGEncoder.encode(image: frame, width: 1920, height: 1080) else {
                     self.uploadStatus = L10n.text("Live gestoppt: JPEG konnte nicht erzeugt werden")
                     break
@@ -1133,6 +1196,7 @@ struct MappingEditorView: View {
                         Image(systemName: "square.dashed")
                         Text(mapping.scenes[mapping.activeIndex].name).fontWeight(.medium)
                         Spacer()
+                        if mapping.guideMode { guideControls }
                     }.padding(.horizontal, 14).frame(height: 34)
                     canvas.padding(8).background(stageColor)
                     Divider()
@@ -1176,6 +1240,8 @@ struct MappingEditorView: View {
             Divider().frame(height: 20)
             Button { selecting = true } label: { Label(L10n.text("Auswahl"), systemImage: "wand.and.stars") }
             Button { mapping.addSurface() } label: { Label(L10n.text("Fläche"), systemImage: "plus.rectangle") }
+            Toggle(isOn: $mapping.guideMode) { Label(L10n.text("Linien"), systemImage: "scope") }
+                .toggleStyle(.button)
             Menu(L10n.text("Medien")) {
                 Button(L10n.text("Hintergrund importieren …")) { mapping.importImage() }
                 Button(L10n.text("Bilder und Videos importieren …")) { mapping.addMedia() }
@@ -1209,6 +1275,16 @@ struct MappingEditorView: View {
         }
         if let id = surface.mediaID { return mapping.media.first(where: { $0.id == id })?.name }
         return surface.usesScanImage == true ? L10n.text("Scanbild") : nil
+    }
+
+    private var guideControls: some View {
+        HStack(spacing: 6) {
+            Button(L10n.text("Neue Linie")) { mapping.newGuideLine() }.keyboardShortcut(.return, modifiers: [])
+            Button(L10n.text("Punkt zurück")) { mapping.removeGuidePoint() }.keyboardShortcut(.delete, modifiers: [])
+            Button(L10n.text("Alle löschen")) { mapping.guideLines = [] }
+            Button(L10n.text("Als Fläche")) { mapping.addSurfaceFromGuide() }.disabled(mapping.guideShape == nil)
+            Button(L10n.text("Fertig")) { mapping.guideMode = false }.keyboardShortcut(.cancelAction)
+        }.controlSize(.small)
     }
 
     private var layers: some View {
@@ -1304,6 +1380,21 @@ struct MappingEditorView: View {
                             .position(x: points[0].x + 38, y: points[0].y - 12)
                             .allowsHitTesting(false)
                     }
+                }
+                if mapping.guideMode {
+                    GuideOverlay(mapping: mapping)
+                        .contentShape(Rectangle())
+                        .onContinuousHover(coordinateSpace: .local) { phase in
+                            switch phase {
+                            case .active(let p):
+                                mapping.guideCursor = MappingPoint(x: p.x / max(1,w), y: p.y / max(1,h)).clamped()
+                            case .ended:
+                                mapping.guideCursor = nil
+                            }
+                        }
+                        .gesture(SpatialTapGesture(coordinateSpace: .local).onEnded { tap in
+                            mapping.addGuidePoint(MappingPoint(x: tap.location.x / max(1,w), y: tap.location.y / max(1,h)).clamped())
+                        })
                 }
             }
             .frame(width: w, height: h).clipped()
@@ -1614,6 +1705,31 @@ struct ContentView: View {
     }
 }
 
+// Gemeinsame Darstellung für Editor und Vorschaufenster.
+private struct GuideOverlay: View {
+    @ObservedObject var mapping: MappingModel
+    var body: some View {
+        Canvas { context, size in
+            func view(_ p: MappingPoint) -> CGPoint { CGPoint(x: p.x * size.width, y: p.y * size.height) }
+            var lines = Path()
+            for line in mapping.guideLines where !line.isEmpty {
+                lines.addLines(line.map(view))
+                for p in line.map(view) {
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
+                }
+            }
+            context.stroke(lines, with: .color(.white), lineWidth: 2)
+            guard let cursor = mapping.guideCursor else { return }
+            let c = view(cursor)
+            var cross = Path()
+            cross.move(to: CGPoint(x: 0, y: c.y)); cross.addLine(to: CGPoint(x: size.width, y: c.y))
+            cross.move(to: CGPoint(x: c.x, y: 0)); cross.addLine(to: CGPoint(x: c.x, y: size.height))
+            if let last = mapping.guideLines.last?.last { cross.move(to: view(last)); cross.addLine(to: c) }
+            context.stroke(cross, with: .color(.yellow), lineWidth: 1)
+        }
+    }
+}
+
 private struct ProjectionView: View {
     @ObservedObject var mapping: MappingModel
     var body: some View {
@@ -1622,6 +1738,7 @@ private struct ProjectionView: View {
                 Color.black
                 if let frame = mapping.compositeImage() {
                     Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
+                        .overlay { if mapping.guideMode { GuideOverlay(mapping: mapping) } }
                 }
             }
         }
