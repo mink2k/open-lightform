@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Open Lightform Logo" width="180"></p>
+
 # Open Lightform
 
 [Deutsch](README.md) · **English**
