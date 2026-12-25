@@ -1,6 +1,10 @@
+<p align="center"><img src="docs/logo.png" alt="Open Lightform Logo" width="180"></p>
+
 # Open Lightform
 
 [Deutsch](README.md) · **English**
+
+![Editor with surfaces, effects and scenes](docs/screenshot.png)
 
 An independent macOS projection-mapping editor for the Lightform LF1. Scan a room with the LF1, mask surfaces on the scan, and publish an animated sequence for playback on the device.
 
