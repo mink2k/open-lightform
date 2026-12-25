@@ -183,6 +183,13 @@ struct MappingDocument: Codable {
 
 @MainActor
 final class MappingModel: ObservableObject {
+    // Für Menüleiste und Beenden-Abfrage; die App hat genau ein Hauptfenster.
+    static weak var current: MappingModel?
+    init() {
+        Self.current = self
+        markAsSaved()
+    }
+
     @Published var scenes = [ShowScene(name:L10n.format("Szene %@", "1"),surfaces:[],seconds:30)]
     @Published var activeIndex = 0
     @Published var loopShow = false
@@ -204,6 +211,7 @@ final class MappingModel: ObservableObject {
         movieSeconds = scenes[index].seconds
         selectedID = nil
         undoStack.removeAll()
+        redoStack.removeAll()
     }
     func addScene(copy:Bool) {
         scenes = sceneSnapshot()
@@ -718,14 +726,22 @@ final class MappingModel: ObservableObject {
         surfaces[index].isVisible.toggle()
     }
     private var undoStack: [[MappingSurface]] = []
+    private var redoStack: [[MappingSurface]] = []
 
     func checkpoint() {
         undoStack.append(surfaces)
         if undoStack.count > 60 { undoStack.removeFirst() }
+        redoStack.removeAll()
     }
     func undo() {
         guard let previous = undoStack.popLast() else { return }
+        redoStack.append(surfaces)
         surfaces = previous
+    }
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(surfaces)
+        surfaces = next
     }
     func addSurface() {
         checkpoint()
@@ -775,18 +791,59 @@ final class MappingModel: ObservableObject {
               let rep = NSBitmapImageRep(data: tiff) else { return nil }
         return rep.representation(using: .png, properties: [:])
     }
-    func saveProject() {
+    // Stand beim letzten Speichern oder Öffnen, um ungespeicherte Änderungen zu erkennen.
+    private lazy var savedState: Data? = nil
+    private func currentState() -> Data? {
+        struct State: Encodable {
+            let scenes: [ShowScene]
+            let title: String
+            let loopShow: Bool
+            let media: [MediaAsset]
+            let image: Int?
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try? encoder.encode(State(scenes:sceneSnapshot(),title:title,loopShow:loopShow,media:media,
+                                         image:image.map { ObjectIdentifier($0).hashValue }))
+    }
+    var hasUnsavedChanges: Bool { currentState() != savedState }
+    func markAsSaved() { savedState = currentState() }
+
+    // Fragt bei Änderungen nach. false bedeutet: abbrechen, nichts verwerfen.
+    func confirmDiscard() -> Bool {
+        guard hasUnsavedChanges else { return true }
+        let alert = NSAlert()
+        alert.messageText = L10n.text("Änderungen am Projekt speichern?")
+        alert.informativeText = L10n.text("Nicht gespeicherte Änderungen gehen sonst verloren.")
+        alert.addButton(withTitle:L10n.text("Speichern"))
+        alert.addButton(withTitle:L10n.text("Abbrechen"))
+        alert.addButton(withTitle:L10n.text("Nicht speichern"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return saveProject()
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
+
+    @discardableResult
+    func saveProject() -> Bool {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = L10n.text("Open Lightform-Mapping.json")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         do {
             let data = try JSONEncoder().encode(MappingDocument(scenes:sceneSnapshot(),activeScene:scenes[activeIndex].id,loopShow:loopShow,title: title, surfaces: surfaces, deviceScan: deviceScan, geometry: geometry, imagePNG: imageData(), media: media))
             try data.write(to: url, options: .atomic)
             notice = L10n.format("Projekt mit Flächen und Bild gespeichert: %@", url.lastPathComponent)
-        } catch { notice = L10n.format("Speichern fehlgeschlagen: %@", error.localizedDescription) }
+            markAsSaved()
+            return true
+        } catch {
+            notice = L10n.format("Speichern fehlgeschlagen: %@", error.localizedDescription)
+            return false
+        }
     }
     func loadProject() {
+        guard confirmDiscard() else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -817,6 +874,8 @@ final class MappingModel: ObservableObject {
             media = project.media ?? []
             selectedID = nil
             undoStack = []
+            redoStack = []
+            savedState = currentState()
             notice = L10n.format("Projekt geladen: %@", url.lastPathComponent)
         } catch { notice = L10n.format("Öffnen fehlgeschlagen: %@", error.localizedDescription) }
     }
@@ -1835,6 +1894,7 @@ struct LF1ProtocolAnalysisView: View {
 struct ContentView: View {
     var body: some View {
         MappingEditorView().frame(minWidth: 980, minHeight: 650)
+            .background(CloseGuard())
     }
 }
 
