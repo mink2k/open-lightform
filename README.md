@@ -28,7 +28,7 @@ Für die Gerätefunktionen gelten die [zusätzlichen Voraussetzungen](#gerätefu
 
 ## Ablauf und Show-Player
 
-Oben führen vier Schritte durch das Projekt: **Scannen**, **Flächen**, **Effekte**, **Veröffentlichen**. Unten spielt der Player alle Szenen mit Dauer und Durchläufen in der Arbeitsfläche und im Vorschaufenster ab. Er zeigt die Vorschau auf dem Mac und liest nichts vom Gerät. **Play** unter Veröffentlichen sendet einen OSC-Befehl an den LF1; **Pause** ist dort ungetestet.
+Oben führen vier Schritte durch das Projekt: **Scannen**, **Flächen**, **Effekte**, **Veröffentlichen**. Unten spielt der Player alle Szenen mit Dauer und Durchläufen in der Arbeitsfläche und im Vorschaufenster ab. Er zeigt die Vorschau auf dem Mac und liest nichts vom Gerät. **Play**, **Pause**, **Stopp** und die Szenenwahl unter Veröffentlichen steuern den LF1 über dieselben Nachrichten wie Lightform Creator (gRPC, Port 50051).
 
 ## Andere Lightform-Geräte
 

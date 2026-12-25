@@ -24,7 +24,7 @@ Open **Preview**, drag the window to the projector and switch on **Lines** at th
 
 ## Workflow and show player
 
-Four steps at the top lead through a project: **Scan**, **Surfaces**, **Effects**, **Publish**. The player at the bottom plays all scenes with their duration and repetitions on the canvas and in the preview window. It is a preview on the Mac and reads nothing from the device. **Play** under Publish sends an OSC command to the LF1; **Pause** is untested there.
+Four steps at the top lead through a project: **Scan**, **Surfaces**, **Effects**, **Publish**. The player at the bottom plays all scenes with their duration and repetitions on the canvas and in the preview window. It is a preview on the Mac and reads nothing from the device. **Play**, **Pause**, **Stop** and scene selection under Publish control the LF1 with the same messages Lightform Creator uses (gRPC, port 50051).
 
 ## Other Lightform devices
 

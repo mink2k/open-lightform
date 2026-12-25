@@ -382,6 +382,12 @@
 "Wiedergabe auf dem Gerät" = "Wiedergabe auf dem Gerät";
 "Direkt senden" = "Direkt senden";
 "Play" = "Play";
-"Pause (ungetestet)" = "Pause (ungetestet)";
-"Befehl %@ gesendet." = "Befehl %@ gesendet.";
 "Links eine Fläche auswählen, um Effekte anzuwenden." = "Links eine Fläche auswählen, um Effekte anzuwenden.";
+"Pause" = "Pause";
+"Stopp" = "Stopp";
+"Sende Befehl …" = "Sende Befehl …";
+"LF1 hat den Befehl bestätigt." = "LF1 hat den Befehl bestätigt.";
+"Szene auf dem Gerät wählen" = "Szene auf dem Gerät wählen";
+"Einzelne Szenen gibt es nur bei Shows ohne Schleife." = "Einzelne Szenen gibt es nur bei Shows ohne Schleife.";
+"Fehler: LF1 hat den Befehl nicht bestätigt." = "Fehler: LF1 hat den Befehl nicht bestätigt.";
+"Fehler: LF1 hat die Verbindung abgelehnt." = "Fehler: LF1 hat die Verbindung abgelehnt.";

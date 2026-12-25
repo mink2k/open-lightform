@@ -382,6 +382,12 @@
 "Wiedergabe auf dem Gerät" = "Playback on the device";
 "Direkt senden" = "Send directly";
 "Play" = "Play";
-"Pause (ungetestet)" = "Pause (untested)";
-"Befehl %@ gesendet." = "Command %@ sent.";
 "Links eine Fläche auswählen, um Effekte anzuwenden." = "Select a surface on the left to apply effects.";
+"Pause" = "Pause";
+"Stopp" = "Stop";
+"Sende Befehl …" = "Sending command …";
+"LF1 hat den Befehl bestätigt." = "The LF1 confirmed the command.";
+"Szene auf dem Gerät wählen" = "Choose scene on the device";
+"Einzelne Szenen gibt es nur bei Shows ohne Schleife." = "Single scenes exist only in shows without looping.";
+"Fehler: LF1 hat den Befehl nicht bestätigt." = "Error: the LF1 did not confirm the command.";
+"Fehler: LF1 hat die Verbindung abgelehnt." = "Error: the LF1 refused the connection.";
