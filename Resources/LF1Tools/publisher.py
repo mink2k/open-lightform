@@ -6,7 +6,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import socket
 import shutil
 import subprocess
 import sys
@@ -166,8 +165,8 @@ if __name__ == '__main__':
             sequence(args.folder,args.zip,args.title,args.mode,args.repeats)
         else:
             send(args.zip,args.ip)
-            with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
-                udp.sendto(b'/play\0\0\0,\0\0\0',(args.ip,8000))
+            import control
+            control.send(args.ip,'play')
             print('Play gesendet.')
     except (ValueError, OSError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError,http.client.HTTPException) as err:
         sys.exit('Fehler: '+str(err))

@@ -526,19 +526,22 @@ final class MappingModel: ObservableObject {
         playerTime = 0
     }
 
-    // OSC an UDP 8000. "/play" nutzt auch publisher.py, "/pause" ist am Gerät ungetestet.
-    func sendPlaybackCommand(_ command: String) {
-        guard IPv4Address(lf1Address) != nil else {
+    // Wie Lightform Creator über gRPC (Port 50051), siehe LF1Tools/control.py.
+    func sendPlaybackCommand(_ command: String, scene: Int = 0) {
+        let host = lf1Address.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard IPv4Address(host) != nil else {
             notice = L10n.device("Bitte eine gültige LF1-IPv4-Adresse eingeben.")
             return
         }
-        var packet = Data(command.utf8)
-        packet.append(contentsOf: [UInt8](repeating: 0, count: 4 - packet.count % 4))
-        packet.append(contentsOf: Array(",".utf8) + [0, 0, 0])
-        let connection = NWConnection(host: NWEndpoint.Host(lf1Address), port: 8000, using: .udp)
-        connection.start(queue: .global())
-        connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() })
-        notice = L10n.format("Befehl %@ gesendet.", command)
+        notice = L10n.text("Sende Befehl …")
+        Task {
+            do {
+                try await LF1Tools.run("control", [command, host, String(scene)])
+                notice = L10n.device("LF1 hat den Befehl bestätigt.")
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
     }
 
     func addGuidePoint(_ point: MappingPoint) {
@@ -1571,9 +1574,17 @@ struct MappingEditorView: View {
         Divider()
         heading("Wiedergabe auf dem Gerät")
         HStack {
-            Button(L10n.text("Play")) { mapping.sendPlaybackCommand("/play") }
-            Button(L10n.text("Pause (ungetestet)")) { mapping.sendPlaybackCommand("/pause") }
+            Button(L10n.text("Play")) { mapping.sendPlaybackCommand("play") }
+            Button(L10n.text("Pause")) { mapping.sendPlaybackCommand("pause") }
+            Button(L10n.text("Stopp")) { mapping.sendPlaybackCommand("stop") }
         }
+        Menu(L10n.text("Szene auf dem Gerät wählen")) {
+            ForEach(Array(mapping.scenes.enumerated()), id: \.element.id) { index, scene in
+                Button(scene.name) { mapping.sendPlaybackCommand("slide", scene: index) }
+            }
+        }
+        Text(L10n.text("Einzelne Szenen gibt es nur bei Shows ohne Schleife."))
+            .font(.caption).foregroundStyle(.secondary)
         Divider()
         heading("Direkt senden")
         wide(L10n.device("Einzelbild an LF1 senden"), "photo") { mapping.uploadToLF1() }
