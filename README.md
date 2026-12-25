@@ -6,7 +6,7 @@ Ein unabhängiger macOS-Editor für Projection Mapping mit dem Lightform LF1. Mi
 
 Zu dem Umstand das die original Software nicht weiter entwickelt wird, kommt hinzu das sich mit der fortlaufenden Entwicklung der Grafikengine wieder viel getan hat. Deswegen ist diese Version auf die Apple silicon (M-Prozessoren) und Apples Grafikengine Metal optimiert. Ihr werdet die Unterschiede merken. Der openSource Lightform Creator rendert die Videos deutlich schneller.
 
-Nach dem rendern wird Aktuell nur ein Video, welches in Schleife läuft, auf den LF übertragen. Szenenplay gibt es aktuell nicht, wird von meiner Seite auch nicht benötigt.
+Beim Veröffentlichen gibt es zwei Varianten: jede Szene einzeln in Schleife und anwählbar, oder alle Szenen als ein Video in Schleife (`AllScenesLoop`).
 
 Wenn ihr dies für ein anderes Lightform Gerät nutzen möchtet, schaut euch meinen Workflow bei GPT an. Über diesen und in Verbindung mit Wireshark ist es total einfach die Verbindung mit anderen LF Geräten herzustellen.
 

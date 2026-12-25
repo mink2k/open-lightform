@@ -16,8 +16,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 VIDEO = 'Slide_1/Slide_1-content.mp4'
 MASK = 'Slide_1/Slide_1-audioReactiveMask.png'
+ALL_SCENES = 'AllScenesLoop'
 
-def pack(source, dest, name, loop=False):
+def pack(source, dest, name, loop=False, slide_name=None):
     if dest.exists():
         raise ValueError('Zieldatei existiert bereits.')
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
@@ -37,6 +38,8 @@ def pack(source, dest, name, loop=False):
         convert('-i',movie,'-frames:v','1','-pix_fmt','rgba',base/'preview.png')
         manifest = json.loads((ROOT/'vorlage.json').read_text())
         manifest.update(name=name,id=str(uuid.uuid4()))
+        if slide_name:
+            manifest['slides'][0]['name'] = slide_name
         manifest['slides'][0].update(id=str(uuid.uuid4()),looping='true' if loop else 'false',duration=f'{duration:.3f}'.rstrip('0').rstrip('.')+'s')
         archive = base/'show.zip'
         with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,allowZip64=False) as z:
@@ -72,12 +75,13 @@ def sequence(folder, dest, title, mode, repeats):
                 joined = work/f'slide-{index}.mp4'
                 join(part,joined)
                 archive = work/f'slide-{index}.zip'
-                pack(joined,archive,title)
+                # Jede Szene bleibt anwählbar und läuft für sich in Schleife.
+                pack(joined,archive,title,loop=True)
                 packages.append(archive)
         if mode == 'loop':
             joined = work/'sequence.mp4'
             join(lines,joined)
-            pack(joined,dest,title,loop=True)
+            pack(joined,dest,ALL_SCENES,loop=True,slide_name=ALL_SCENES)
             return
 
         names_file = folder/'names.json'
@@ -152,7 +156,7 @@ if __name__ == '__main__':
     timeline.add_argument('folder',type=Path)
     timeline.add_argument('zip',type=Path)
     timeline.add_argument('title')
-    timeline.add_argument('mode',choices=['loop','once'])
+    timeline.add_argument('mode',choices=['loop','scenes'])
     timeline.add_argument('repeats',nargs='+',type=int)
     upload = cmds.add_parser('send')
     upload.add_argument('zip',type=Path)

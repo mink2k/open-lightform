@@ -4,7 +4,7 @@
 
 An independent macOS projection-mapping editor for the Lightform LF1. Scan a room with the LF1, mask surfaces on the scan, and publish an animated sequence for playback on the device.
 
-The original software is no longer developed. Open Lightform takes advantage of Apple's Metal graphics engine and is optimized for Apple Silicon. The LF1 receives a single rendered video that plays in a loop; it does not play the application's scenes natively. The [project history](docs/ENTSTEHUNG.en.md) covers how device communication was investigated with Wireshark. Compatibility with devices other than the LF1 is not confirmed.
+The original software is no longer developed. Open Lightform takes advantage of Apple's Metal graphics engine and is optimized for Apple Silicon. Publishing offers two variants: each scene looping on its own and selectable, or all scenes as one looping video (`AllScenesLoop`). The [project history](docs/ENTSTEHUNG.en.md) covers how device communication was investigated with Wireshark. Compatibility with devices other than the LF1 is not confirmed.
 
 **Version 2.7 · macOS 14+ · SwiftUI and Metal · Lightform LF1**
 
@@ -63,7 +63,7 @@ The scan, select, and apply-effects workflow comes from Lightform Creator. Open 
 | Image output | Effects run on the Mac using Metal. Core Image combines perspective-warped layers, masks, and blending modes into a projector image on a black background. |
 | Effects | The public version has 36 original effects and 80 variants based on 20 additional patterns in four modes. Some effects need scan images or geometry maps. |
 | Masks | The magic wand, brush, lasso, and polygon tools edit full-HD masks. Zoom the selection editor up to 800% for detail work. |
-| Scenes and shows | Duration and repeats are set for each scene. The Mac renders and packages the scenes as one video, then sends it to the LF1, where it can play on a loop on its own. |
+| Scenes and shows | Duration and repeats are set for each scene. The Mac renders the scenes and sends them to the LF1, either as separate looping scenes or as one looping video. |
 | Project files | The custom JSON format stores scenes, masks, and scan images. Videos reference local paths. Version 2.7 does not import Creator projects in the `.lit` format. |
 
 The focus is the LF1. A scan includes, among other files, a projector image and a disparity map containing relative depth. Experimental live mode is separate from show publishing. Full feature or visual parity with Creator has not been verified.

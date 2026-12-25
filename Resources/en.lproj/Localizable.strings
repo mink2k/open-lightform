@@ -276,7 +276,6 @@
 "Seidenbruch" = "Silk Fracture";
 "Show als MP4 gespeichert: %@" = "Show saved as MP4: %@";
 "Show auf dem LF1 ersetzen und starten?" = "Replace and start the show on the LF1?";
-"Show in Schleife" = "Loop Show";
 "Show veröffentlichen" = "Publish Show";
 "Show-Aufnahme: %@ / %@ s" = "Recording show: %@ / %@ s";
 "Speichern fehlgeschlagen: %@" = "Save failed: %@";
@@ -388,6 +387,9 @@
 "Sende Befehl …" = "Sending command …";
 "LF1 hat den Befehl bestätigt." = "The LF1 confirmed the command.";
 "Szene auf dem Gerät wählen" = "Choose scene on the device";
-"Einzelne Szenen gibt es nur bei Shows ohne Schleife." = "Single scenes exist only in shows without looping.";
 "Fehler: LF1 hat den Befehl nicht bestätigt." = "Error: the LF1 did not confirm the command.";
 "Fehler: LF1 hat die Verbindung abgelehnt." = "Error: the LF1 refused the connection.";
+"Art der Show" = "Show type";
+"Jede Szene einzeln in Schleife" = "Loop each scene on its own";
+"Alle Szenen nacheinander als ein Video, endlos." = "All scenes in sequence as one video, endlessly.";
+"Jede Szene läuft, bis du eine andere wählst." = "Each scene plays until you choose another.";

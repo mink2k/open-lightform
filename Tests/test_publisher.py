@@ -38,24 +38,26 @@ class SequenceTest(unittest.TestCase):
     def seconds(self, slide):
         return float(slide['duration'].rstrip('s'))
 
-    def test_once(self):
-        publisher.sequence(self.folder, self.dest, 'Test', 'once', [2, 1])
+    def test_scenes(self):
+        publisher.sequence(self.folder, self.dest, 'Test', 'scenes', [2, 1])
         slides = self.manifest()['slides']
         self.assertEqual([s['name'] for s in slides], ['Rot', 'Blau'])
         self.assertAlmostEqual(self.seconds(slides[0]), 2, delta=0.1)
         self.assertAlmostEqual(self.seconds(slides[1]), 1, delta=0.1)
-        self.assertEqual([s['looping'] for s in slides], ['false', 'false'])
+        self.assertEqual([s['looping'] for s in slides], ['true', 'true'])
 
     def test_loop(self):
         publisher.sequence(self.folder, self.dest, 'Test', 'loop', [2, 1])
         slides = self.manifest()['slides']
         self.assertEqual(len(slides), 1)
+        self.assertEqual(slides[0]['name'], 'AllScenesLoop')
+        self.assertEqual(self.manifest()['name'], 'AllScenesLoop')
         self.assertEqual(slides[0]['looping'], 'true')
         self.assertAlmostEqual(self.seconds(slides[0]), 3, delta=0.1)
 
     def test_missing_clip_leaves_no_archive(self):
         (self.folder / 'scene-1.mp4').unlink()
-        for mode in ('once', 'loop'):
+        for mode in ('scenes', 'loop'):
             with self.assertRaises(subprocess.CalledProcessError):
                 publisher.sequence(self.folder, self.dest, 'Test', mode, [1, 1])
             self.assertFalse(self.dest.exists())

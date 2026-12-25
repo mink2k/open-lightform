@@ -276,7 +276,6 @@
 "Seidenbruch" = "Seidenbruch";
 "Show als MP4 gespeichert: %@" = "Show als MP4 gespeichert: %@";
 "Show auf dem LF1 ersetzen und starten?" = "Show auf dem LF1 ersetzen und starten?";
-"Show in Schleife" = "Show in Schleife";
 "Show veröffentlichen" = "Show veröffentlichen";
 "Show-Aufnahme: %@ / %@ s" = "Show-Aufnahme: %@ / %@ s";
 "Speichern fehlgeschlagen: %@" = "Speichern fehlgeschlagen: %@";
@@ -388,6 +387,9 @@
 "Sende Befehl …" = "Sende Befehl …";
 "LF1 hat den Befehl bestätigt." = "LF1 hat den Befehl bestätigt.";
 "Szene auf dem Gerät wählen" = "Szene auf dem Gerät wählen";
-"Einzelne Szenen gibt es nur bei Shows ohne Schleife." = "Einzelne Szenen gibt es nur bei Shows ohne Schleife.";
 "Fehler: LF1 hat den Befehl nicht bestätigt." = "Fehler: LF1 hat den Befehl nicht bestätigt.";
 "Fehler: LF1 hat die Verbindung abgelehnt." = "Fehler: LF1 hat die Verbindung abgelehnt.";
+"Art der Show" = "Art der Show";
+"Jede Szene einzeln in Schleife" = "Jede Szene einzeln in Schleife";
+"Alle Szenen nacheinander als ein Video, endlos." = "Alle Szenen nacheinander als ein Video, endlos.";
+"Jede Szene läuft, bis du eine andere wählst." = "Jede Szene läuft, bis du eine andere wählst.";
