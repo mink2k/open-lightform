@@ -4,6 +4,8 @@
 
 **Deutsch** · [English](README.en.md)
 
+![Editor mit Flächen, Effekten und Szenen](docs/screenshot.png)
+
 Ein unabhängiger macOS-Editor für Projection Mapping mit dem Lightform LF1. Mit dem LF1 den Raum scannen, auf dem Scan Flächen maskieren und eine animierte Szenenfolge für die Wiedergabe auf dem Gerät veröffentlichen. 
 
 Zu dem Umstand das die original Software nicht weiter entwickelt wird, kommt hinzu das sich mit der fortlaufenden Entwicklung der Grafikengine wieder viel getan hat. Deswegen ist diese Version auf die Apple silicon (M-Prozessoren) und Apples Grafikengine Metal optimiert. Ihr werdet die Unterschiede merken. Der openSource Lightform Creator rendert die Videos deutlich schneller.

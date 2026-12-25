@@ -4,6 +4,8 @@
 
 [Deutsch](README.md) · **English**
 
+![Editor with surfaces, effects and scenes](docs/screenshot.png)
+
 An independent macOS projection-mapping editor for the Lightform LF1. Scan a room with the LF1, mask surfaces on the scan, and publish an animated sequence for playback on the device.
 
 The original software is no longer developed. Open Lightform takes advantage of Apple's Metal graphics engine and is optimized for Apple Silicon. Publishing offers two variants: each scene looping on its own and selectable, or all scenes as one looping video (`AllScenesLoop`). The [project history](docs/ENTSTEHUNG.en.md) covers how device communication was investigated with Wireshark. Compatibility with devices other than the LF1 is not confirmed.
