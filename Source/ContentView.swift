@@ -210,10 +210,9 @@ final class MappingModel: ObservableObject {
         surfaces = scenes[index].surfaces
         movieSeconds = scenes[index].seconds
         selectedID = nil
-        undoStack.removeAll()
-        redoStack.removeAll()
     }
     func addScene(copy:Bool) {
+        checkpointScenes()
         scenes = sceneSnapshot()
         let new = ShowScene(name:copy ? L10n.format("%@ Kopie", scenes[activeIndex].name) : L10n.format("Szene %@", String(scenes.count+1)),
                             surfaces:copy ? surfaces : [],seconds:movieSeconds,
@@ -224,12 +223,15 @@ final class MappingModel: ObservableObject {
     func shiftScene(_ by:Int) {
         let next = activeIndex+by
         guard scenes.indices.contains(next) else { return }
+        checkpointScenes()
         scenes = sceneSnapshot()
         scenes.swapAt(activeIndex,next)
         activate(next)
     }
     func removeScene() {
         guard scenes.count>1 else { return }
+        checkpointScenes()
+        scenes = sceneSnapshot()
         scenes.remove(at:activeIndex)
         activate(min(activeIndex,scenes.count-1))
     }
@@ -725,23 +727,46 @@ final class MappingModel: ObservableObject {
         checkpoint()
         surfaces[index].isVisible.toggle()
     }
-    private var undoStack: [[MappingSurface]] = []
-    private var redoStack: [[MappingSurface]] = []
+    // Ein Schritt betrifft entweder die Flächen einer Szene oder die Szenenliste.
+    private enum UndoStep {
+        case surfaces(scene: UUID, [MappingSurface])
+        case scenes([ShowScene], active: UUID)
+    }
+    private var undoStack: [UndoStep] = []
+    private var redoStack: [UndoStep] = []
 
-    func checkpoint() {
-        undoStack.append(surfaces)
+    private func record(_ step: UndoStep) {
+        undoStack.append(step)
         if undoStack.count > 60 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
+    func checkpoint() { record(.surfaces(scene:scenes[activeIndex].id,surfaces)) }
+    private func checkpointScenes() { record(.scenes(sceneSnapshot(),active:scenes[activeIndex].id)) }
     func undo() {
-        guard let previous = undoStack.popLast() else { return }
-        redoStack.append(surfaces)
-        surfaces = previous
+        guard let step = undoStack.popLast(), let inverse = apply(step) else { return }
+        redoStack.append(inverse)
     }
     func redo() {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(surfaces)
-        surfaces = next
+        guard let step = redoStack.popLast(), let inverse = apply(step) else { return }
+        undoStack.append(inverse)
+    }
+    // Stellt einen Schritt her und liefert den Gegenschritt.
+    private func apply(_ step: UndoStep) -> UndoStep? {
+        switch step {
+        case let .surfaces(id, previous):
+            guard let index = scenes.firstIndex(where: { $0.id == id }) else { return nil }
+            selectScene(index)
+            let inverse = UndoStep.surfaces(scene:id,surfaces)
+            surfaces = previous
+            return inverse
+        case let .scenes(previous, active):
+            let current = sceneSnapshot()
+            let inverse = UndoStep.scenes(current,active:scenes[activeIndex].id)
+            // Noch vorhandene Szenen behalten ihren heutigen Inhalt (Name, Dauer, Flächen).
+            scenes = previous.map { old in current.first(where: { $0.id == old.id }) ?? old }
+            activate(scenes.firstIndex(where: { $0.id == active }) ?? 0)
+            return inverse
+        }
     }
     func addSurface() {
         checkpoint()
