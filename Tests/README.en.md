@@ -39,7 +39,7 @@ Expect a valid archive with a repeated video slide, approximately two seconds of
 python3 Tests/test_publisher.py
 ```
 
-Checks order, repetitions and durations for `once` and `loop`, and that a missing clip leaves no archive.
+Checks order, repetitions and durations for `scenes` and `loop`, and that a missing clip leaves no archive.
 
 ## Manual checks
 

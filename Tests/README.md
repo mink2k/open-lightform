@@ -39,7 +39,7 @@ Erwartet wird ein intaktes Archiv mit einer wiederholten Videofolie, etwa zwei S
 python3 Tests/test_publisher.py
 ```
 
-Prüft Reihenfolge, Durchläufe und Laufzeiten für `once` und `loop` sowie den Abbruch bei einem fehlenden Clip.
+Prüft Reihenfolge, Durchläufe und Laufzeiten für `scenes` und `loop` sowie den Abbruch bei einem fehlenden Clip.
 
 ## Manuelle Abnahme
 

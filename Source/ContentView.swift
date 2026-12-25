@@ -346,7 +346,7 @@ final class MappingModel: ObservableObject {
                         repeatCounts.append(scene.repetitions)
                     }
                     notice = L10n.text("Szenenfolge wird verpackt …")
-                    try await LF1Tools.run("publisher",["sequence",dir.path,package.path,title,loopShow ? "loop" : "once"] + repeatCounts.map { String($0) })
+                    try await LF1Tools.run("publisher",["sequence",dir.path,package.path,title,loopShow ? "loop" : "scenes"] + repeatCounts.map { String($0) })
                     notice = L10n.format("Übertrage Show an %@ …", host)
                     try await LF1Tools.run("publisher",["send",package.path,host])
                     notice = L10n.device("LF1 bestätigt den Upload. Play wurde gesendet.")
@@ -1563,6 +1563,13 @@ struct MappingEditorView: View {
             Text("1280 × 720").tag(1280)
             Text("1920 × 1080").tag(1920)
         }
+        Picker(L10n.text("Art der Show"), selection: $mapping.loopShow) {
+            Text(L10n.text("Jede Szene einzeln in Schleife")).tag(false)
+            Text("AllScenesLoop").tag(true)
+        }.pickerStyle(.radioGroup)
+        Text(mapping.loopShow ? L10n.text("Alle Szenen nacheinander als ein Video, endlos.")
+             : L10n.text("Jede Szene läuft, bis du eine andere wählst."))
+            .font(.caption).foregroundStyle(.secondary)
         TextField(L10n.device("LF1-Adresse"), text: $mapping.lf1Address)
         wide(L10n.text("Show veröffentlichen"), "square.and.arrow.up") { mapping.performDeviceAction(.publish) }
             .buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
@@ -1578,9 +1585,7 @@ struct MappingEditorView: View {
             ForEach(Array(mapping.scenes.enumerated()), id: \.element.id) { index, scene in
                 Button(scene.name) { mapping.sendPlaybackCommand("slide", scene: index) }
             }
-        }
-        Text(L10n.text("Einzelne Szenen gibt es nur bei Shows ohne Schleife."))
-            .font(.caption).foregroundStyle(.secondary)
+        }.disabled(mapping.loopShow)
         Divider()
         heading("Direkt senden")
         wide(L10n.device("Einzelbild an LF1 senden"), "photo") { mapping.uploadToLF1() }
@@ -2089,7 +2094,6 @@ private struct SceneStrip: View {
             HStack {
                 Text(L10n.text("SZENEN")).font(.caption.bold()).tracking(1.4)
                 Spacer()
-                Toggle(L10n.text("Show in Schleife"),isOn:$mapping.loopShow).toggleStyle(.switch)
                 Menu {
                     Button(L10n.text("Leere Szene")) { mapping.addScene(copy:false) }
                     Button(L10n.text("Aktuelle Szene duplizieren")) { mapping.addScene(copy:true) }
