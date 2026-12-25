@@ -393,3 +393,9 @@
 "Jede Szene einzeln in Schleife" = "Loop each scene on its own";
 "Alle Szenen nacheinander als ein Video, endlos." = "All scenes in sequence as one video, endlessly.";
 "Jede Szene läuft, bis du eine andere wählst." = "Each scene plays until you choose another.";
+"Änderungen am Projekt speichern?" = "Save changes to the project?";
+"Nicht gespeicherte Änderungen gehen sonst verloren." = "Unsaved changes will otherwise be lost.";
+"Speichern" = "Save";
+"Nicht speichern" = "Don’t Save";
+"Widerrufen" = "Undo";
+"Wiederholen" = "Redo";
