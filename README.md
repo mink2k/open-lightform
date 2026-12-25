@@ -26,6 +26,10 @@ Für die Gerätefunktionen gelten die [zusätzlichen Voraussetzungen](#gerätefu
 
 **Vorschau** öffnen, das Fenster auf den Projektor ziehen und oben **Linien** einschalten. Klicks in der Arbeitsfläche setzen Punkte. Eingabetaste: neue Linie, Rücktaste: Punkt zurück, Esc: beenden. **Als Fläche** macht aus dem letzten Linienzug ab drei Punkten eine Maske. Hilfslinien werden nicht gespeichert und erscheinen nicht in Exporten oder veröffentlichten Shows.
 
+## Ablauf und Show-Player
+
+Oben führen vier Schritte durch das Projekt: **Scannen**, **Flächen**, **Effekte**, **Veröffentlichen**. Unten spielt der Player alle Szenen mit Dauer und Durchläufen in der Arbeitsfläche und im Vorschaufenster ab. Er zeigt die Vorschau auf dem Mac und liest nichts vom Gerät. **Play** unter Veröffentlichen sendet einen OSC-Befehl an den LF1; **Pause** ist dort ungetestet.
+
 ## Andere Lightform-Geräte
 
 Rechts unter **Gerätemodell** lassen sich LF2, LF2+ und LFC wählen. Die App spricht sie über dieselben Schnittstellen wie den LF1 an. Das ist eine Annahme und noch nicht am Gerät getestet. [probe_device.py](Tools/probe_device.py) prüft nur lesend, was ein Gerät anbietet. LF2 und LF2+ vorher auf Firmware 2.4.1 aktualisieren.

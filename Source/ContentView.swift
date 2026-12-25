@@ -324,6 +324,7 @@ final class MappingModel: ObservableObject {
             alert.addButton(withTitle:L10n.text("Abbrechen"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
+        stopPlayer()
         deviceBusy = true
         Task { @MainActor in
             let fm = FileManager.default
@@ -455,6 +456,91 @@ final class MappingModel: ObservableObject {
         }
     }
 
+    // Show-Player: spielt alle Szenen so ab, wie sie veröffentlicht werden, ohne den Editor umzuschalten.
+    @Published var playerActive = false
+    @Published var playing = false
+    @Published var playerTime: Double = 0
+    private var playerTask: Task<Void, Never>?
+    private var renderDuration: Int?
+
+    var playerDuration: Double {
+        Double(sceneSnapshot().reduce(0) { $0 + $1.seconds * $1.repetitions })
+    }
+    private var playerPosition: (index: Int, scene: ShowScene, start: Double) {
+        let all = sceneSnapshot()
+        var start = 0.0
+        for (i, scene) in all.enumerated() {
+            let length = Double(scene.seconds * scene.repetitions)
+            if playerTime < start + length || i == all.count - 1 { return (i, scene, start) }
+            start += length
+        }
+        return (0, all[0], 0)
+    }
+    var playerSceneName: String { playerPosition.scene.name }
+
+    func playerFrame() -> NSImage? {
+        let scene = playerPosition.scene
+        renderDuration = scene.seconds
+        defer { renderDuration = nil }
+        return compositeImage(layers: scene.surfaces)
+    }
+    func seekPlayer(_ time: Double) {
+        playerActive = true
+        playerTime = min(max(0, time), playerDuration)
+    }
+    func skipScene(_ direction: Int) {
+        let all = sceneSnapshot()
+        let target = min(max(0, playerPosition.index + direction), all.count - 1)
+        seekPlayer(Double(all.prefix(target).reduce(0) { $0 + $1.seconds * $1.repetitions }))
+    }
+    func togglePlayer() {
+        if playing { pausePlayer(); return }
+        if playerTime >= playerDuration { playerTime = 0 }
+        guideMode = false
+        playerActive = true
+        playing = true
+        playerTask = Task { @MainActor in
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                if Task.isCancelled { return }
+                let now = Date()
+                var time = playerTime + now.timeIntervalSince(last)
+                last = now
+                if time >= playerDuration {
+                    if loopShow { time = time.truncatingRemainder(dividingBy: playerDuration) }
+                    else { playerTime = playerDuration; playing = false; return }
+                }
+                playerTime = time
+            }
+        }
+    }
+    func pausePlayer() {
+        playerTask?.cancel()
+        playerTask = nil
+        playing = false
+    }
+    func stopPlayer() {
+        pausePlayer()
+        playerActive = false
+        playerTime = 0
+    }
+
+    // OSC an UDP 8000. "/play" nutzt auch publisher.py, "/pause" ist am Gerät ungetestet.
+    func sendPlaybackCommand(_ command: String) {
+        guard IPv4Address(lf1Address) != nil else {
+            notice = L10n.device("Bitte eine gültige LF1-IPv4-Adresse eingeben.")
+            return
+        }
+        var packet = Data(command.utf8)
+        packet.append(contentsOf: [UInt8](repeating: 0, count: 4 - packet.count % 4))
+        packet.append(contentsOf: Array(",".utf8) + [0, 0, 0])
+        let connection = NWConnection(host: NWEndpoint.Host(lf1Address), port: 8000, using: .udp)
+        connection.start(queue: .global())
+        connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() })
+        notice = L10n.format("Befehl %@ gesendet.", command)
+    }
+
     func addGuidePoint(_ point: MappingPoint) {
         if guideLines.isEmpty { guideLines = [[]] }
         guideLines[guideLines.count - 1].append(point)
@@ -534,7 +620,7 @@ final class MappingModel: ObservableObject {
             if let definition = OriginalDefinition.all.first(where: { $0.id == effect }) {
                 do {
                     return try originals?.frame(definition, settings: surface.originalSettings ?? [:],
-                        speed: surface.speed ?? 1, duration: Double(movieSeconds),
+                        speed: surface.speed ?? 1, duration: Double(renderDuration ?? movieSeconds),
                         level: (surface.audioStrength ?? 0) > 0 ? audio.input.level() * (surface.audioStrength ?? 0) : 0,
                         rgb: image, disp: disparityImage, normals: normalImage)
                 } catch {
@@ -728,6 +814,7 @@ final class MappingModel: ObservableObject {
             calibrationVisible = false
             guideLines = []
             guideMode = false
+            stopPlayer()
             media = project.media ?? []
             selectedID = nil
             undoStack = []
@@ -1164,6 +1251,13 @@ enum CalibrationRenderer {
     }
 }
 
+private enum WorkStep: Int, CaseIterable {
+    case scan, surfaces, effects, publish
+    var title: String {
+        ["Scannen", "Flächen", "Effekte", "Veröffentlichen"][rawValue]
+    }
+}
+
 struct MappingEditorView: View {
     @StateObject private var mapping = MappingModel()
     @State private var selecting = false
@@ -1179,6 +1273,7 @@ struct MappingEditorView: View {
 
 
     @State private var devicePanel = false
+    @State private var step = WorkStep.scan
     @StateObject private var device = DeviceModel()
 
     private let panelColor = Color(white: 0.105)
@@ -1229,7 +1324,7 @@ struct MappingEditorView: View {
     }
 
     private var toolBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Menu {
                 Button(L10n.text("Projekt öffnen …")) { mapping.loadProject() }
                 Button(L10n.text("Projekt speichern …")) { mapping.saveProject() }
@@ -1237,32 +1332,20 @@ struct MappingEditorView: View {
                 Button(L10n.text("Fläche als PNG …")) { mapping.exportPNG() }
                 Button(L10n.text("Gesamt-PNG …")) { mapping.exportCompositePNG() }
             } label: { Label(L10n.text("Datei"), systemImage: "folder") }.fixedSize()
-            Divider().frame(height: 20)
-            Button { selecting = true } label: { Label(L10n.text("Auswahl"), systemImage: "wand.and.stars") }
-            Button { mapping.addSurface() } label: { Label(L10n.text("Fläche"), systemImage: "plus.rectangle") }
-            Toggle(isOn: $mapping.guideMode) { Label(L10n.text("Linien"), systemImage: "scope") }
-                .toggleStyle(.button)
-            Menu(L10n.text("Medien")) {
-                Button(L10n.text("Hintergrund importieren …")) { mapping.importImage() }
-                Button(L10n.text("Bilder und Videos importieren …")) { mapping.addMedia() }
-            }.fixedSize()
-            Menu(L10n.text("Ausgabe")) {
-                Button(L10n.device("Einzelbild an LF1 senden")) { mapping.uploadToLF1() }
-                    .disabled(mapping.isUploading || mapping.isLiveStreaming)
-                Toggle(L10n.text("gRPC-Sitzung"), isOn: $mapping.experimentalControl)
-                Button(mapping.isLiveStreaming ? L10n.text("Live stoppen") : L10n.text("Live starten (8 fps)")) {
-                    if mapping.isLiveStreaming { mapping.stopLiveStreaming() } else { mapping.startLiveStreaming() }
-                }.disabled(mapping.isUploading)
-            }.fixedSize()
+            Spacer()
+            ForEach(WorkStep.allCases, id: \.self) { item in
+                Button { step = item } label: {
+                    Text("\(item.rawValue + 1)  " + L10n.text(item.title)).frame(minWidth: 100)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(step == item ? Color(red: 0, green: 0.52, blue: 0.42) : Color.gray.opacity(0.35))
+            }
             Spacer()
             Button { mapping.showProjectionWindow() } label: { Label(L10n.text("Vorschau"), systemImage: "display") }
-            Button { mapping.performDeviceAction(.publish) } label: {
-                Label(L10n.text("Show veröffentlichen"), systemImage: "square.and.arrow.up")
-            }.buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
-                .disabled(mapping.deviceUnavailable)
             Button { devicePanel = true } label: { Image(systemName: "slider.horizontal.3") }
                 .help(Text(L10n.text("Gerätesteuerung und Diagnose"))).accessibilityLabel(Text(L10n.text("Gerätesteuerung und Diagnose")))
         }.padding(.horizontal, 12).frame(height: 48)
+        .onChange(of: step) { _, _ in mapping.guideMode = false }
     }
 
     private func layerSource(_ surface: MappingSurface) -> String? {
@@ -1381,6 +1464,9 @@ struct MappingEditorView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                if mapping.playerActive {
+                    PlayerFrameView(mapping: mapping)
+                }
                 if mapping.guideMode {
                     GuideOverlay(mapping: mapping)
                         .contentShape(Rectangle())
@@ -1405,29 +1491,71 @@ struct MappingEditorView: View {
     private var inspector: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                projectControls
-                canvasControls
-                surfaceControls
+                switch step {
+                case .scan: scanControls
+                case .surfaces:
+                    surfaceTools
+                    shapeControls
+                case .effects: lookControls
+                case .publish: publishControls
+                }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        }
+        }.onDisappear { mapping.audio.stop() }
     }
 
-    @ViewBuilder private var projectControls: some View {
+    private func heading(_ key: String) -> some View {
+        Text(L10n.text(key).uppercased()).font(.caption.bold()).tracking(1.4)
+    }
+    private func wide(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: icon).frame(maxWidth: .infinity) }
+    }
+
+    @ViewBuilder private var scanControls: some View {
         Text("LIGHTFORM " + mapping.deviceModel.rawValue).font(.caption.bold()).tracking(1.4)
         Picker(L10n.text("Gerätemodell"), selection: $mapping.deviceModel) {
             ForEach(LightformDevice.allCases) { Text($0.rawValue).tag($0) }
-        }.controlSize(.small).disabled(mapping.deviceUnavailable)
+        }.disabled(mapping.deviceUnavailable)
         TextField(L10n.device("LF1-Adresse"), text: $mapping.lf1Address)
-        Button { mapping.performDeviceAction(.scan) } label: {
-            Label(L10n.text("Neuer Scan"), systemImage: "viewfinder").frame(maxWidth: .infinity)
-        }.buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
-        Menu(L10n.text("Weitere Scans")) {
-            Button(L10n.device("Letzten Scan vom LF1 holen")) { mapping.performDeviceAction(.fetch) }.disabled(mapping.deviceUnavailable)
-            Button(L10n.device("LF1-Scanordner öffnen …")) { mapping.importDeviceScan() }.disabled(mapping.scanning)
-            Button(mapping.scanning ? L10n.text("Mac-Scan abbrechen") : L10n.text("Mit Mac-Kamera scannen")) { mapping.toggleScan() }
-        }
+        wide(L10n.text("Neuer Scan"), "viewfinder") { mapping.performDeviceAction(.scan) }
+            .buttonStyle(.borderedProminent).tint(.blue).disabled(mapping.deviceUnavailable)
+        wide(L10n.device("Letzten Scan vom LF1 holen"), "arrow.down.circle") { mapping.performDeviceAction(.fetch) }
+            .disabled(mapping.deviceUnavailable)
+        wide(L10n.device("LF1-Scanordner öffnen …"), "folder") { mapping.importDeviceScan() }
+            .disabled(mapping.scanning)
         Divider()
-        Text(L10n.text("PROJEKT")).font(.caption.bold()).tracking(1.4)
+        heading("Ohne LF1-Kamera")
+        wide(mapping.scanning ? L10n.text("Mac-Scan abbrechen") : L10n.text("Mit Mac-Kamera scannen"), "camera") { mapping.toggleScan() }
+        wide(L10n.text("Hintergrund importieren …"), "photo") { mapping.importImage() }
+    }
+
+    @ViewBuilder private var surfaceTools: some View {
+        heading("Werkzeuge")
+        wide(L10n.text("Fläche"), "plus.rectangle") { mapping.addSurface() }
+        wide(L10n.text("Auswahl"), "wand.and.stars") { selecting = true }
+        Toggle(isOn: $mapping.guideMode) { Label(L10n.text("Linien"), systemImage: "scope").frame(maxWidth: .infinity) }
+            .toggleStyle(.button)
+        wide(L10n.text("Flächen erkennen"), "viewfinder.rectangular") { mapping.detectSurfaces() }
+            .disabled(mapping.image == nil)
+        Toggle(L10n.text("Perspektivische Vorschau"), isOn: $mapping.showWarp)
+        Toggle(L10n.text("Scan als Zeichenhilfe einblenden"), isOn: $mapping.showBackground)
+        Toggle(L10n.text("Raster anzeigen"), isOn: $mapping.showGrid)
+        if mapping.selectedID != nil {
+            DisclosureGroup(L10n.text("Eckpunkte feinjustieren")) {
+                ForEach(0..<4, id: \.self) { corner in
+                    HStack(spacing: 4) {
+                        Text([L10n.text("OL"), L10n.text("OR"), L10n.text("UR"), L10n.text("UL")][corner]).frame(width: 24)
+                        Button("←") { mapping.nudgeSelectedCorner(corner, dx: -0.001, dy: 0) }
+                        Button("→") { mapping.nudgeSelectedCorner(corner, dx: 0.001, dy: 0) }
+                        Button("↑") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: -0.001) }
+                        Button("↓") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: 0.001) }
+                    }.buttonStyle(.borderless)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var publishControls: some View {
+        heading("Projekt")
         TextField(L10n.text("Projektname"), text: $mapping.title)
         Picker(L10n.text("Ausgabe"), selection: Binding<Int>(
             get: { Int(mapping.exportSize.width) },
@@ -1435,30 +1563,25 @@ struct MappingEditorView: View {
         )) {
             Text("1280 × 720").tag(1280)
             Text("1920 × 1080").tag(1920)
-        }.controlSize(.small)
-        AudioControls(audio: mapping.audio) { mapping.notice = $0 }.onDisappear { mapping.audio.stop() }
+        }
+        TextField(L10n.device("LF1-Adresse"), text: $mapping.lf1Address)
+        wide(L10n.text("Show veröffentlichen"), "square.and.arrow.up") { mapping.performDeviceAction(.publish) }
+            .buttonStyle(.borderedProminent).tint(Color(red: 0, green: 0.52, blue: 0.42))
+            .disabled(mapping.deviceUnavailable)
         Divider()
-    }
-
-    @ViewBuilder private var canvasControls: some View {
-        Text(L10n.text("ARBEITSFLÄCHE")).font(.caption.bold()).tracking(1.4)
-        Button(L10n.text("Flächen erkennen")) { mapping.detectSurfaces() }.disabled(mapping.image == nil)
-        Toggle(L10n.text("Perspektivische Vorschau"), isOn: $mapping.showWarp)
-        if mapping.selectedID != nil {
-            DisclosureGroup(L10n.text("Eckpunkte feinjustieren")) {
-            ForEach(0..<4, id: \.self) { corner in
-                HStack(spacing: 4) {
-                    Text([L10n.text("OL"), L10n.text("OR"), L10n.text("UR"), L10n.text("UL")][corner]).frame(width: 24)
-                    Button("←") { mapping.nudgeSelectedCorner(corner, dx: -0.001, dy: 0) }
-                    Button("→") { mapping.nudgeSelectedCorner(corner, dx: 0.001, dy: 0) }
-                    Button("↑") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: -0.001) }
-                    Button("↓") { mapping.nudgeSelectedCorner(corner, dx: 0, dy: 0.001) }
-                }.buttonStyle(.borderless)
-            }
+        heading("Wiedergabe auf dem Gerät")
+        HStack {
+            Button(L10n.text("Play")) { mapping.sendPlaybackCommand("/play") }
+            Button(L10n.text("Pause (ungetestet)")) { mapping.sendPlaybackCommand("/pause") }
         }
-        }
-        Toggle(L10n.text("Scan als Zeichenhilfe einblenden"), isOn: $mapping.showBackground)
-        Toggle(L10n.text("Raster anzeigen"), isOn: $mapping.showGrid)
+        Divider()
+        heading("Direkt senden")
+        wide(L10n.device("Einzelbild an LF1 senden"), "photo") { mapping.uploadToLF1() }
+            .disabled(mapping.isUploading || mapping.isLiveStreaming)
+        wide(mapping.isLiveStreaming ? L10n.text("Live stoppen") : L10n.text("Live starten (8 fps)"), "dot.radiowaves.left.and.right") {
+            if mapping.isLiveStreaming { mapping.stopLiveStreaming() } else { mapping.startLiveStreaming() }
+        }.disabled(mapping.isUploading)
+        Toggle(L10n.text("gRPC-Sitzung"), isOn: $mapping.experimentalControl)
     }
 
     // Ein Undo-Schritt je Reglerbewegung, gesichert beim Anfassen.
@@ -1466,90 +1589,32 @@ struct MappingEditorView: View {
         if editing { mapping.checkpoint() }
     }
 
-    @ViewBuilder private var surfaceControls: some View {
-        if let id = mapping.selectedID,
-           let index = mapping.surfaces.firstIndex(where: {$0.id == id}) {
+    // Zugriff über die ID: SwiftUI liest Bindings auch noch, nachdem die Fläche gelöscht wurde.
+    private var selectedSurface: Binding<MappingSurface>? {
+        guard let id = mapping.selectedID,
+              let current = mapping.surfaces.first(where: {$0.id == id}) else { return nil }
+        return Binding(
+            get: { mapping.surfaces.first(where: {$0.id == id}) ?? current },
+            set: { value in
+                if let i = mapping.surfaces.firstIndex(where: {$0.id == id}) { mapping.surfaces[i] = value }
+            })
+    }
+
+    @ViewBuilder private var shapeControls: some View {
+        if let item = selectedSurface {
             Divider()
-            Text(L10n.text("FLÄCHE")).font(.caption.bold()).tracking(1.4)
-            TextField(L10n.text("Name"), text: $mapping.surfaces[index].name)
-            Toggle(L10n.text("Fläche sichtbar"), isOn: Binding(get: { mapping.surfaces[index].isVisible },
-                set: { mapping.checkpoint(); mapping.surfaces[index].isVisible = $0 }))
-            HStack {
-                Text(L10n.text("Deckkraft"))
-                Slider(value: $mapping.surfaces[index].opacity, in: 0...1, onEditingChanged: checkpointOnDrag)
-            }
-            if mapping.surfaces[index].maskPNG != nil {
+            heading("Fläche")
+            TextField(L10n.text("Name"), text: item.name)
+            Toggle(L10n.text("Fläche sichtbar"), isOn: Binding(get: { item.wrappedValue.isVisible },
+                set: { mapping.checkpoint(); item.wrappedValue.isVisible = $0 }))
+            if item.wrappedValue.maskPNG != nil {
                 Button(L10n.text("Maske bearbeiten")) { editingMask = true }
                     .sheet(isPresented: $editingMask) {
-                        SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: mapping.surfaces[index].maskPNG) { png in
+                        SelectionEditor(reference: mapping.image, disparity: mapping.disparityImage, distance: mapping.distanceImage, initialMask: item.wrappedValue.maskPNG) { png in
                             mapping.checkpoint()
-                            mapping.surfaces[index].maskPNG = png
+                            item.wrappedValue.maskPNG = png
                         }
                     }
-            }
-            Picker(L10n.text("Mischmodus"), selection: Binding(get: { mapping.surfaces[index].blend ?? "Normal" },
-                set: { mapping.checkpoint(); mapping.surfaces[index].blend = $0 })) {
-                ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text(L10n.text($0)).tag($0) }
-            }
-            Picker(L10n.text("Effekt"), selection: Binding<Int>(
-                get: { mapping.surfaces[index].effect ?? -1 },
-                set: { value in
-                    mapping.checkpoint()
-                    mapping.surfaces[index].originalSettings = nil
-                    mapping.surfaces[index].effect = value < 0 ? nil : value
-                }
-            )) {
-                Text(L10n.text("Medienquelle")).tag(-1)
-                Section("Lightform Creator") {
-                    ForEach(OriginalDefinition.all) { def in Text(def.title).tag(def.id) }
-                }
-                Section(L10n.text("Generatoren")) {
-                    ForEach(Array(0...9) + Array(16...27), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
-                ForEach(0..<20,id: \.self) { motif in
-                    Section(SurfaceEffects.motifs[motif]) {
-                        ForEach(0..<4,id: \.self) { style in
-                            Text(SurfaceEffects.motifs[motif]+" · "+SurfaceEffects.spaces[style]).tag(36+motif*4+style)
-                        }
-                    }
-                }
-                Section(L10n.text("Referenzbild")) {
-                    ForEach(Array(10...12) + Array(28...31), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
-                Section(L10n.text("Scankarten")) {
-                    ForEach(Array(13...15) + Array(32...35), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
-            }
-            if mapping.surfaces[index].effect != nil {
-                Text(L10n.text("Audio-Stärke")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].audioStrength ?? 0 },
-                    set: { mapping.surfaces[index].audioStrength = $0 }), in: 0...1, onEditingChanged: checkpointOnDrag)
-                Text(L10n.text("Geschwindigkeit")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].speed ?? 1 },
-                    set: { mapping.surfaces[index].speed = $0 }), in: 0...4, onEditingChanged: checkpointOnDrag)
-                if let def = OriginalDefinition.all.first(where: { $0.id == mapping.surfaces[index].effect }) {
-                    OriginalControls(definition:def,settings:$mapping.surfaces[index].originalSettings)
-                } else {
-                Text(L10n.text("Mustergröße / Frequenz")).font(.caption)
-                Slider(value: Binding(get: { mapping.surfaces[index].scale ?? 1 },
-                    set: { mapping.surfaces[index].scale = $0 }), in: 0.25...4, onEditingChanged: checkpointOnDrag)
-                }
-            }
-            Text(L10n.text("Bildquelle")).font(.caption.bold())
-            Picker(L10n.text("Bildquelle"), selection: Binding<String>(
-                get: { mapping.surfaces[index].mediaID?.uuidString ?? (mapping.surfaces[index].usesScanImage == true ? "scan" : "none") },
-                set: { mapping.assignMedia($0) }
-            )) {
-                Text(L10n.text("Keine Quelle")).tag("none")
-                Text(L10n.text("Scanbild projizieren")).tag("scan")
-                ForEach(mapping.media) { asset in
-                    Text(asset.name).tag(asset.id.uuidString)
-                }
-            }
-            .labelsHidden()
-            if mapping.media.contains(where: { $0.kind == .video }) {
-                Text(L10n.device("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife."))
-                    .font(.caption2).foregroundStyle(.secondary)
             }
             HStack {
                 Button(L10n.text("Nach vorn")) { mapping.moveSelected(1) }
@@ -1565,6 +1630,62 @@ struct MappingEditorView: View {
             Text(L10n.text("Fläche auswählen, um die Ecken zu bearbeiten."))
                 .font(.caption).foregroundStyle(.secondary)
             Button(L10n.text("Rückgängig")) { mapping.undo() }
+        }
+    }
+
+    @ViewBuilder private var lookControls: some View {
+        AudioControls(audio: mapping.audio) { mapping.notice = $0 }
+        wide(L10n.text("Bilder und Videos importieren …"), "photo.on.rectangle") { mapping.addMedia() }
+        if let item = selectedSurface {
+            Divider()
+            HStack {
+                Text(L10n.text("Deckkraft"))
+                Slider(value: item.opacity, in: 0...1, onEditingChanged: checkpointOnDrag)
+            }
+            Picker(L10n.text("Mischmodus"), selection: Binding(get: { item.wrappedValue.blend ?? "Normal" },
+                set: { mapping.checkpoint(); item.wrappedValue.blend = $0 })) {
+                ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text(L10n.text($0)).tag($0) }
+            }
+            Text(L10n.text("Effekt")).font(.caption.bold())
+            EffectBrowser(selection: item.wrappedValue.effect ?? -1) { value in
+                mapping.checkpoint()
+                item.wrappedValue.originalSettings = nil
+                item.wrappedValue.effect = value < 0 ? nil : value
+            }
+            if item.wrappedValue.effect != nil {
+                Text(L10n.text("Audio-Stärke")).font(.caption)
+                Slider(value: Binding(get: { item.wrappedValue.audioStrength ?? 0 },
+                    set: { item.wrappedValue.audioStrength = $0 }), in: 0...1, onEditingChanged: checkpointOnDrag)
+                Text(L10n.text("Geschwindigkeit")).font(.caption)
+                Slider(value: Binding(get: { item.wrappedValue.speed ?? 1 },
+                    set: { item.wrappedValue.speed = $0 }), in: 0...4, onEditingChanged: checkpointOnDrag)
+                if let def = OriginalDefinition.all.first(where: { $0.id == item.wrappedValue.effect }) {
+                    OriginalControls(definition:def,settings:item.originalSettings)
+                } else {
+                Text(L10n.text("Mustergröße / Frequenz")).font(.caption)
+                Slider(value: Binding(get: { item.wrappedValue.scale ?? 1 },
+                    set: { item.wrappedValue.scale = $0 }), in: 0.25...4, onEditingChanged: checkpointOnDrag)
+                }
+            }
+            Text(L10n.text("Bildquelle")).font(.caption.bold())
+            Picker(L10n.text("Bildquelle"), selection: Binding<String>(
+                get: { item.wrappedValue.mediaID?.uuidString ?? (item.wrappedValue.usesScanImage == true ? "scan" : "none") },
+                set: { mapping.assignMedia($0) }
+            )) {
+                Text(L10n.text("Keine Quelle")).tag("none")
+                Text(L10n.text("Scanbild projizieren")).tag("scan")
+                ForEach(mapping.media) { asset in
+                    Text(asset.name).tag(asset.id.uuidString)
+                }
+            }
+            .labelsHidden()
+            if mapping.media.contains(where: { $0.kind == .video }) {
+                Text(L10n.device("Videos laufen im Projektionsfenster und im LF1-Livestream in Schleife."))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        } else {
+            Text(L10n.text("Links eine Fläche auswählen, um Effekte anzuwenden."))
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -1730,13 +1851,27 @@ private struct GuideOverlay: View {
     }
 }
 
+private struct PlayerFrameView: View {
+    @ObservedObject var mapping: MappingModel
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+            ZStack {
+                Color.black
+                if let frame = mapping.playerFrame() {
+                    Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
+                }
+            }
+        }
+    }
+}
+
 private struct ProjectionView: View {
     @ObservedObject var mapping: MappingModel
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
             ZStack {
                 Color.black
-                if let frame = mapping.compositeImage() {
+                if let frame = mapping.playerActive ? mapping.playerFrame() : mapping.compositeImage() {
                     Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
                         .overlay { if mapping.guideMode { GuideOverlay(mapping: mapping) } }
                 }
@@ -1783,6 +1918,82 @@ private final class MovieTexture {
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         player.pause()
+    }
+}
+
+// Alle Effekte in einer durchsuchbaren Liste statt in einem langen Aufklappmenü.
+private struct EffectBrowser: View {
+    let selection: Int
+    let select: (Int) -> Void
+    @State private var search = ""
+    @State private var group = Group.all
+
+    enum Group: String, CaseIterable {
+        case all = "Alle", creator = "Creator", generators = "Generatoren", motifs = "Motive", scan = "Bild & Scan"
+    }
+    private struct Entry: Identifiable {
+        let id: Int
+        let name: String
+        let group: Group
+    }
+
+    private static let entries: [Entry] = {
+        var list = [Entry(id: -1, name: L10n.text("Medienquelle"), group: .all)]
+        list += OriginalDefinition.all.map { Entry(id: $0.id, name: $0.title, group: .creator) }
+        list += (Array(0...9) + Array(16...27)).map { Entry(id: $0, name: SurfaceEffects.names[$0], group: .generators) }
+        for motif in 0..<20 {
+            list += (0..<4).map { style in
+                Entry(id: 36 + motif * 4 + style,
+                      name: SurfaceEffects.motifs[motif] + " · " + SurfaceEffects.spaces[style], group: .motifs)
+            }
+        }
+        list += (Array(10...15) + Array(28...35)).map { Entry(id: $0, name: SurfaceEffects.names[$0], group: .scan) }
+        return list
+    }()
+
+    // Die Suche gilt für alle Gruppen.
+    private var visible: [Entry] {
+        Self.entries.filter { entry in
+            search.isEmpty ? group == .all || entry.group == group
+                           : entry.name.localizedCaseInsensitiveContains(search)
+        }
+    }
+    private var groups: [Group] {
+        Group.allCases.filter { $0 != .creator || !OriginalDefinition.all.isEmpty }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(L10n.text("Effekt suchen"), text: $search).textFieldStyle(.roundedBorder)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 4)], spacing: 4) {
+                ForEach(groups, id: \.self) { item in
+                    Button { group = item; search = "" } label: {
+                        Text(L10n.text(item.rawValue)).font(.caption).lineLimit(1)
+                            .frame(maxWidth: .infinity).padding(.vertical, 4)
+                            .background(group == item ? Color.accentColor : Color.gray.opacity(0.2),
+                                        in: RoundedRectangle(cornerRadius: 5))
+                    }.buttonStyle(.plain)
+                }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(visible) { entry in
+                        Button { select(entry.id) } label: {
+                            Text(entry.name).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 6).padding(.vertical, 4)
+                                .background(entry.id == selection ? Color.accentColor.opacity(0.35) : Color.clear)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if visible.isEmpty {
+                        Text(L10n.text("Keine Treffer")).font(.caption).foregroundStyle(.secondary).padding(6)
+                    }
+                }
+            }
+            .frame(height: 260)
+            .background(Color.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+        }
     }
 }
 
@@ -1853,8 +2064,21 @@ private final class SurfaceEffects {
 private struct SceneStrip: View {
     @ObservedObject var mapping: MappingModel
     @State private var confirmDelete = false
+    private func clock(_ seconds: Double) -> String {
+        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
+            HStack(spacing: 8) {
+                Button { mapping.skipScene(-1) } label: { Image(systemName: "backward.end.fill") }
+                Button { mapping.togglePlayer() } label: { Image(systemName: mapping.playing ? "pause.fill" : "play.fill").frame(width: 18) }
+                Button { mapping.skipScene(1) } label: { Image(systemName: "forward.end.fill") }
+                Button { mapping.stopPlayer() } label: { Image(systemName: "stop.fill") }.disabled(!mapping.playerActive)
+                Slider(value: Binding(get: { min(mapping.playerTime, mapping.playerDuration) },
+                                      set: { mapping.seekPlayer($0) }), in: 0...max(1, mapping.playerDuration))
+                Text(clock(mapping.playerTime) + " / " + clock(mapping.playerDuration)).font(.caption.monospacedDigit())
+                if mapping.playerActive { Text(mapping.playerSceneName).font(.caption).lineLimit(1) }
+            }
             HStack {
                 Text(L10n.text("SZENEN")).font(.caption.bold()).tracking(1.4)
                 Spacer()
@@ -1872,7 +2096,7 @@ private struct SceneStrip: View {
                 HStack {
                     ForEach(mapping.scenes) { scene in
                         let i = mapping.scenes.firstIndex(where:{ $0.id == scene.id }) ?? 0
-                        Button { mapping.selectScene(i) } label: {
+                        Button { mapping.stopPlayer(); mapping.selectScene(i) } label: {
                             HStack {
                                 Image(systemName: "film").foregroundStyle(i == mapping.activeIndex ? Color.mint : Color.secondary)
                                 Text(scene.name).fontWeight(.semibold).lineLimit(1)
@@ -1884,13 +2108,16 @@ private struct SceneStrip: View {
                 }
             }
             HStack {
-                TextField(L10n.text("Szenenname"),text:$mapping.scenes[mapping.activeIndex].name).frame(minWidth: 70, maxWidth: 165)
+                TextField(L10n.text("Szenenname"),text:Binding(
+                    get: { mapping.scenes[mapping.activeIndex].name },
+                    set: { mapping.scenes[mapping.activeIndex].name = $0 })).frame(minWidth: 70, maxWidth: 165)
                 let seconds = mapping.movieSeconds
                 let repetitions = mapping.scenes[mapping.activeIndex].repetitions
                 Stepper(L10n.format(seconds == 1 ? "%@ Sekunde" : "%@ Sekunden", String(seconds)),
                         value: $mapping.movieSeconds, in: 1...300)
                 Stepper(L10n.format(repetitions == 1 ? "%@ Durchlauf" : "%@ Durchläufe", String(repetitions)),
-                        value: $mapping.scenes[mapping.activeIndex].repetitions, in: 1...32)
+                        value: Binding(get: { mapping.scenes[mapping.activeIndex].repetitions },
+                                       set: { mapping.scenes[mapping.activeIndex].repetitions = $0 }), in: 1...32)
                 Spacer()
             }.controlSize(.small)
         }.padding(12).background(Color(white: 0.105))
