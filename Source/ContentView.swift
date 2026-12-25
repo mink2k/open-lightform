@@ -1497,34 +1497,11 @@ struct MappingEditorView: View {
                 set: { mapping.checkpoint(); item.wrappedValue.blend = $0 })) {
                 ForEach(["Normal","Addieren","Multiplizieren","Negativ multiplizieren"], id: \.self) { Text(L10n.text($0)).tag($0) }
             }
-            Picker(L10n.text("Effekt"), selection: Binding<Int>(
-                get: { item.wrappedValue.effect ?? -1 },
-                set: { value in
-                    mapping.checkpoint()
-                    item.wrappedValue.originalSettings = nil
-                    item.wrappedValue.effect = value < 0 ? nil : value
-                }
-            )) {
-                Text(L10n.text("Medienquelle")).tag(-1)
-                Section("Lightform Creator") {
-                    ForEach(OriginalDefinition.all) { def in Text(def.title).tag(def.id) }
-                }
-                Section(L10n.text("Generatoren")) {
-                    ForEach(Array(0...9) + Array(16...27), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
-                ForEach(0..<20,id: \.self) { motif in
-                    Section(SurfaceEffects.motifs[motif]) {
-                        ForEach(0..<4,id: \.self) { style in
-                            Text(SurfaceEffects.motifs[motif]+" · "+SurfaceEffects.spaces[style]).tag(36+motif*4+style)
-                        }
-                    }
-                }
-                Section(L10n.text("Referenzbild")) {
-                    ForEach(Array(10...12) + Array(28...31), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
-                Section(L10n.text("Scankarten")) {
-                    ForEach(Array(13...15) + Array(32...35), id: \.self) { i in Text(SurfaceEffects.names[i]).tag(i) }
-                }
+            Text(L10n.text("Effekt")).font(.caption.bold())
+            EffectBrowser(selection: item.wrappedValue.effect ?? -1) { value in
+                mapping.checkpoint()
+                item.wrappedValue.originalSettings = nil
+                item.wrappedValue.effect = value < 0 ? nil : value
             }
             if item.wrappedValue.effect != nil {
                 Text(L10n.text("Audio-Stärke")).font(.caption)
@@ -1789,6 +1766,82 @@ private final class MovieTexture {
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         player.pause()
+    }
+}
+
+// Alle Effekte in einer durchsuchbaren Liste statt in einem langen Aufklappmenü.
+private struct EffectBrowser: View {
+    let selection: Int
+    let select: (Int) -> Void
+    @State private var search = ""
+    @State private var group = Group.all
+
+    enum Group: String, CaseIterable {
+        case all = "Alle", creator = "Creator", generators = "Generatoren", motifs = "Motive", scan = "Bild & Scan"
+    }
+    private struct Entry: Identifiable {
+        let id: Int
+        let name: String
+        let group: Group
+    }
+
+    private static let entries: [Entry] = {
+        var list = [Entry(id: -1, name: L10n.text("Medienquelle"), group: .all)]
+        list += OriginalDefinition.all.map { Entry(id: $0.id, name: $0.title, group: .creator) }
+        list += (Array(0...9) + Array(16...27)).map { Entry(id: $0, name: SurfaceEffects.names[$0], group: .generators) }
+        for motif in 0..<20 {
+            list += (0..<4).map { style in
+                Entry(id: 36 + motif * 4 + style,
+                      name: SurfaceEffects.motifs[motif] + " · " + SurfaceEffects.spaces[style], group: .motifs)
+            }
+        }
+        list += (Array(10...15) + Array(28...35)).map { Entry(id: $0, name: SurfaceEffects.names[$0], group: .scan) }
+        return list
+    }()
+
+    // Die Suche gilt für alle Gruppen.
+    private var visible: [Entry] {
+        Self.entries.filter { entry in
+            search.isEmpty ? group == .all || entry.group == group
+                           : entry.name.localizedCaseInsensitiveContains(search)
+        }
+    }
+    private var groups: [Group] {
+        Group.allCases.filter { $0 != .creator || !OriginalDefinition.all.isEmpty }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(L10n.text("Effekt suchen"), text: $search).textFieldStyle(.roundedBorder)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 4)], spacing: 4) {
+                ForEach(groups, id: \.self) { item in
+                    Button { group = item; search = "" } label: {
+                        Text(L10n.text(item.rawValue)).font(.caption).lineLimit(1)
+                            .frame(maxWidth: .infinity).padding(.vertical, 4)
+                            .background(group == item ? Color.accentColor : Color.gray.opacity(0.2),
+                                        in: RoundedRectangle(cornerRadius: 5))
+                    }.buttonStyle(.plain)
+                }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(visible) { entry in
+                        Button { select(entry.id) } label: {
+                            Text(entry.name).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 6).padding(.vertical, 4)
+                                .background(entry.id == selection ? Color.accentColor.opacity(0.35) : Color.clear)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if visible.isEmpty {
+                        Text(L10n.text("Keine Treffer")).font(.caption).foregroundStyle(.secondary).padding(6)
+                    }
+                }
+            }
+            .frame(height: 260)
+            .background(Color.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+        }
     }
 }
 
