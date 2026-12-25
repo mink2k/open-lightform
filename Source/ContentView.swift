@@ -201,7 +201,6 @@ final class MappingModel: ObservableObject {
     private func activate(_ index:Int) {
         activeIndex = index
         surfaces = scenes[index].surfaces
-        showBackground = surfaces.isEmpty
         movieSeconds = scenes[index].seconds
         selectedID = nil
         undoStack.removeAll()
@@ -607,7 +606,6 @@ final class MappingModel: ObservableObject {
         surface.corners = [.init(x:0,y:0), .init(x:1,y:0), .init(x:1,y:1), .init(x:0,y:1)]
         surface.maskPNG = png
         surface.effect = 0
-        showBackground = false
         surfaces.append(surface)
         selectedID = surface.id
     }
@@ -682,7 +680,6 @@ final class MappingModel: ObservableObject {
                 }
                 surfaces.append(surface)
             }
-            showBackground = false
             selectedID = surfaces.last?.id
             notice = L10n.format("%@ Flächen erkannt. Ecken im Editor prüfen.", String(observations.count))
         } catch { notice = error.localizedDescription }
@@ -733,7 +730,6 @@ final class MappingModel: ObservableObject {
     func addSurface() {
         checkpoint()
         let item = MappingSurface.make(surfaces.count + 1)
-        showBackground = false
         surfaces.append(item)
         selectedID = item.id
     }
@@ -813,7 +809,7 @@ final class MappingModel: ObservableObject {
             deviceScan = project.deviceScan
             geometry = project.geometry
             image = project.imagePNG.flatMap(NSImage.init(data:))
-            showBackground = surfaces.isEmpty
+            showBackground = true
             calibrationVisible = false
             guideLines = []
             guideMode = false
