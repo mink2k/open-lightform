@@ -374,3 +374,14 @@
 "Motive" = "Motifs";
 "Bild & Scan" = "Image & scan";
 "Keine Treffer" = "No matches";
+"Flächen" = "Surfaces";
+"Effekte" = "Effects";
+"Ohne LF1-Kamera" = "Without LF1 camera";
+"Werkzeuge" = "Tools";
+"Projekt" = "Project";
+"Wiedergabe auf dem Gerät" = "Playback on the device";
+"Direkt senden" = "Send directly";
+"Play" = "Play";
+"Pause (ungetestet)" = "Pause (untested)";
+"Befehl %@ gesendet." = "Command %@ sent.";
+"Links eine Fläche auswählen, um Effekte anzuwenden." = "Select a surface on the left to apply effects.";

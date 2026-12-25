@@ -22,6 +22,10 @@ The [device features](#device-features) have additional requirements. Xcode with
 
 Open **Preview**, drag the window to the projector and switch on **Lines** at the top. Clicks on the canvas set points. Return: new line, Delete: remove point, Esc: finish. **Make surface** turns the last chain of three or more points into a mask. Guide lines are not saved and do not appear in exports or published shows.
 
+## Workflow and show player
+
+Four steps at the top lead through a project: **Scan**, **Surfaces**, **Effects**, **Publish**. The player at the bottom plays all scenes with their duration and repetitions on the canvas and in the preview window. It is a preview on the Mac and reads nothing from the device. **Play** under Publish sends an OSC command to the LF1; **Pause** is untested there.
+
 ## Other Lightform devices
 
 LF2, LF2+ and LFC can be selected under **Device model** on the right. The app talks to them through the same interfaces as the LF1. This is an assumption and has not been tested on a device. [probe_device.py](Tools/probe_device.py) checks, read-only, what a device offers. Update LF2 and LF2+ to firmware 2.4.1 first.
